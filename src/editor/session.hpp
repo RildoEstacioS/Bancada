@@ -147,6 +147,8 @@ public:
     const std::vector<WireId>& selectedWires() const { return selectedWires_; }
     Drop hovered() const;
     std::optional<HoverInfo> hoverInfo() const;
+    // The name under the mouse: a pin's, or the name given to the part there (an input, an output, a label).
+    std::string hoverName() const;
 
     PartKind placingKind() const { return placingKind_; }
     std::uint8_t placingRotation() const { return placingRotation_; }

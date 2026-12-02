@@ -69,8 +69,9 @@ TEST(branches_and_jumps_count_from_the_next_instruction) {
     CHECK_EQ(got.size(), 5);
     CHECK_EQ(got[0], 0x1109FFFFu);
     CHECK_EQ(got[1], 0x15000001u);
-    CHECK_EQ(got[3], 0x08100000u);
-    CHECK_EQ(got[4], 0x0C100003u);
+    // The program starts at address 0: j here jumps to word 0, and jal ahead to word 3 (address 0x0C).
+    CHECK_EQ(got[3], 0x08000000u);
+    CHECK_EQ(got[4], 0x0C000003u);
 }
 
 TEST(pseudo_instructions_become_what_mars_writes) {
@@ -88,8 +89,9 @@ TEST(pseudo_instructions_become_what_mars_writes) {
         "  blt $t0, $t1, end\n"  // slt + bne
         "end: nop\n");
     CHECK(program.ok());
-    const std::vector<std::uint32_t> expected = {0x24080005u, 0x3408FFFFu, 0x3C011234u, 0x34285678u, 0x3C011001u, 0x34290004u,
-                                                 0x000A2021u, 0x3C011001u, 0x8C2A0000u, 0x0109082Au, 0x14200000u, 0x00000000u};
+    // The data starts at 0x00002000, as in MARS's compact memory: la and lw of a label take its upper half, 0.
+    const std::vector<std::uint32_t> expected = {0x24080005u, 0x3408FFFFu, 0x3C011234u, 0x34285678u, 0x3C010000u, 0x34292004u,
+                                                 0x000A2021u, 0x3C010000u, 0x8C2A2000u, 0x0109082Au, 0x14200000u, 0x00000000u};
     CHECK_EQ(program.text.size(), expected.size());
     for (std::size_t i = 0; i < expected.size() && i < program.text.size(); ++i) CHECK_EQ(program.text[i], expected[i]);
     CHECK_EQ(program.data.size(), 4);
@@ -201,9 +203,13 @@ TEST(the_stack_sits_at_the_end_of_the_ram_and_the_data_at_its_start) {
     const mips::Program program = mips::assemble(".data\nv: .word 42\n.text\n  li $t0, 99\n  sw $t0, 0($sp)\n  li $v0, 10\n  syscall\n");
     mips::Machine machine = mips::boot(program);
     machine.run(100);
-    CHECK_EQ(machine.ram[0], 42u);
-    CHECK_EQ(machine.ram[mips::kMemoryWords - 1], 99u);
+    CHECK_EQ(machine.ram[mips::kDataWord], 42u);
+    CHECK_EQ(machine.ram[mips::kRamWords - 1], 99u);
     CHECK_EQ(machine.memory(mips::kDataBase), 42u);
+    // Every address has its word: $gp's, the data's and the stack's are three different words, at 4 times their place.
+    CHECK_EQ(machine.registers[28] >> 2, 0x600u);
+    CHECK_EQ(machine.registers[mips::kSp] >> 2, mips::kRamWords - 1);
+    CHECK_EQ(mips::kDataBase >> 2, mips::kDataWord);
 }
 
 TEST(reading_the_switches_and_stopping_on_what_it_lacks) {

@@ -374,7 +374,7 @@ ChipData registersChip(ChipId id) {
 
 // Where the next instruction comes from: PC+4, a branch (PC+4 plus the offset times four), a jump (the
 // target times four, in the same 256 MB as PC+4), or a register (jr). The register keeps the address turned
-// over where the program starts, 0x00400000: so the PC comes on, and comes back from a reset, right there.
+// over where the program starts, 0x00000000: so the PC comes on, and comes back from a reset, right there.
 ChipData counterChip(ChipId id) {
     ChipData chip = newChip(id, "Contador");
     Layout l(chip.board);
@@ -718,17 +718,20 @@ std::vector<ChipData> buildCpu32Chips(ChipId first) {
 
 namespace {
 
-// Addresses count bytes, and memories count words: bits 11 to 2 of an address are the word, only wires.
-ChipData wordChip(ChipId id) {
-    ChipData chip = newChip(id, "Palavra");
+// Addresses count bytes, and memories count words: bits 1 and 0 of an address pick the byte, and the bits above
+// them, as many as the memory needs, the word. Only wires: the address split in pairs of bits, and the pairs that
+// make the word joined again.
+ChipData wordChip(ChipId id, const char* name, unsigned bits) {
+    ChipData chip = newChip(id, name);
     Layout l(chip.board);
     const PartId address = l.input("End", {0, 14}, 32);
     const PartId pairs = l.bundle(PartKind::Splitter, {22, 0}, 32, 16);
     l.wire(address, 0u, pairs, 0u);
-    const PartId word = l.bundle(PartKind::Joiner, {34, l.pinY(pairs, 2) - 1}, kMemory32AddressBits, 5);
-    for (unsigned i = 0; i < 5; ++i) l.wire(pairs, 2 + i, word, i);
-    const PartId out = l.output("Palavra", {44, l.pinY(word, 5) - 1}, kMemory32AddressBits);
-    l.wire(word, 5u, out, 0u);
+    const unsigned pieces = bits / 2;
+    const PartId word = l.bundle(PartKind::Joiner, {34, l.pinY(pairs, 2) - 1}, static_cast<std::uint8_t>(bits), static_cast<std::uint8_t>(pieces));
+    for (unsigned i = 0; i < pieces; ++i) l.wire(pairs, 2 + i, word, i);
+    const PartId out = l.output("Palavra", {44, l.pinY(word, pieces) - 1}, static_cast<std::uint8_t>(bits));
+    l.wire(word, pieces, out, 0u);
     return chip;
 }
 
@@ -744,9 +747,12 @@ PartId partWithChip(const Board& board, ChipId chip) {
 Computer32Project buildComputer32(const mips::Program& program, const std::string& source) {
     Computer32Project project;
     project.chips = buildCpu32Chips(1);
-    project.chips.push_back(wordChip(static_cast<ChipId>(project.chips.size() + 1)));
-    const ChipData& cpuData = project.chips[project.chips.size() - 2];
-    const ChipData& word = project.chips.back();
+    const std::size_t cpuAt = project.chips.size() - 1;
+    project.chips.push_back(wordChip(static_cast<ChipId>(project.chips.size() + 1), "Palavra da ROM", kMemory32AddressBits));
+    project.chips.push_back(wordChip(static_cast<ChipId>(project.chips.size() + 1), "Palavra da RAM", kMemory32RamAddressBits));
+    const ChipData& cpuData = project.chips[cpuAt];
+    const ChipData& word = project.chips[cpuAt + 1];
+    const ChipData& ramWordData = project.chips[cpuAt + 2];
 
     Board& board = project.board;
     Layout l(board);
@@ -774,10 +780,10 @@ Computer32Project buildComputer32(const mips::Program& program, const std::strin
 
     Part ramPart = makePart(PartKind::Box, {92, 44}, 0, 0, 1, boxFromKey("ram"));
     ramPart.width = kWord32Bits;
-    ramPart.address = kMemory32AddressBits;
-    ramPart.rom = std::make_shared<const std::vector<std::uint64_t>>(program.data.begin(), program.data.end());
+    ramPart.address = kMemory32RamAddressBits;
+    ramPart.rom = std::make_shared<const std::vector<std::uint64_t>>(mips::ramImage(program.data));
     project.ram = l.add(std::move(ramPart));
-    const PartId ramWord = l.chip(word, {62, 44});
+    const PartId ramWord = l.chip(ramWordData, {62, 44});
     l.nameInput(ramWord, "End", "End", 32);
     l.wire(ramWord, "Palavra", project.ram, "A");
     l.nameOutput(project.cpu, "End", "End", 32);

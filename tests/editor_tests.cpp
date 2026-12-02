@@ -2163,7 +2163,7 @@ TEST(the_way_into_chips_is_the_way_back) {
 TEST(a_locked_board_can_be_played_but_not_changed) {
     Board board;
     const PartId toggle = *board.addPart(PartKind::Toggle, {0, 0});
-    board.addPart(PartKind::And, {10, 0});
+    const PartId gate = *board.addPart(PartKind::And, {10, 0});
     Session session;
     session.adopt(board);
     session.setLocked(true);
@@ -2172,6 +2172,16 @@ TEST(a_locked_board_can_be_played_but_not_changed) {
     session.leftDown();
     session.leftUp();
     CHECK(session.toggleOn(toggle));
+    CHECK(session.mode() == Mode::Idle);
+    // Any other part is picked, to read about it and look inside, and dragging it moves nothing.
+    const Rect gateBounds = boundsOf(*session.board().part(gate));
+    const Point before = session.board().part(gate)->position;
+    session.mouseMove(static_cast<float>(gateBounds.left) + 0.5f, static_cast<float>(gateBounds.top) + 0.5f);
+    session.leftDown();
+    session.mouseMove(static_cast<float>(gateBounds.left) + 6.5f, static_cast<float>(gateBounds.top) + 4.5f);
+    session.leftUp();
+    CHECK(session.selectedParts().size() == 1 && session.selectedParts()[0] == gate);
+    CHECK(session.board().part(gate)->position == before);
     CHECK(session.mode() == Mode::Idle);
     session.beginPlacing(PartKind::Or);
     CHECK(session.mode() == Mode::Idle);

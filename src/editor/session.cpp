@@ -400,6 +400,17 @@ std::optional<HoverInfo> Session::hoverInfo() const {
     return std::nullopt;
 }
 
+std::string Session::hoverName() const {
+    const Drop drop = board_.dropAt(cursor_);
+    if (drop.kind == Drop::Kind::Pin) {
+        const Part* part = board_.part(drop.id);
+        const std::string name(pinName(*part, drop.pin));
+        return name.empty() ? part->label : name;
+    }
+    if (const Part* part = board_.partAtCell(cellUnder(worldX_, worldY_))) return part->label;
+    return {};
+}
+
 Part Session::placingPart() const {
     Part part = makePart(placingKind_, {}, placingRotation_, placingInputs_, placingScale_, placingBox_);
     if (placingKind_ == PartKind::Chip) {
@@ -754,10 +765,18 @@ void Session::mouseMove(float x, float y, bool straight) {
 }
 
 void Session::leftDown(bool adding) {
-    if (locked_) {  // to look at and play with: a switch flips and a button presses, and that's all
+    if (locked_) {  // to look at and play with: a switch flips, a button presses, any other part is picked to read about
+        selectedWires_.clear();
         if (const Part* part = board_.partAtCell(cellUnder(worldX_, worldY_))) {
-            if (part->kind == PartKind::Toggle || part->kind == PartKind::Switch) flipToggle(*part);
-            if (part->kind == PartKind::Button) holdButton(part->id, 1);
+            if (part->kind == PartKind::Toggle || part->kind == PartKind::Switch) {
+                flipToggle(*part);
+            } else if (part->kind == PartKind::Button) {
+                holdButton(part->id, 1);
+            } else {
+                selectedParts_.assign(1, part->id);  // the panel says what it is and opens it; nothing moves
+            }
+        } else {
+            selectedParts_.clear();
         }
         return;
     }

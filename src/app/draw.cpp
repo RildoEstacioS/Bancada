@@ -1325,8 +1325,120 @@ PanelButton rightPanelAt(const Session& session, float x, float y, int width) {
     return PanelButton::None;
 }
 
+// The short names circuits use for their pins and signals, and what each means.
+const char* nameMeaning(std::string_view name) {
+    static constexpr std::pair<const char*, const char*> kNames[] = {
+        {"Ce", "vai-um que entra (carry in): o que sobrou da casa anterior"},
+        {"Cs", "vai-um que sai (carry out): o que passa para a próxima casa"},
+        {"C", "vai-um (carry): o que passa para a próxima casa"},
+        {"Ve", "empréstimo que entra: o que a casa anterior pediu, na subtração"},
+        {"Vs", "empréstimo que sai: o que esta casa pede à próxima, na subtração"},
+        {"Op", "operação: o número que escolhe qual conta é feita"},
+        {"Op0", "bit 0 da operação: com Op1, escolhe qual conta a ULA faz"},
+        {"Op1", "bit 1 da operação: com Op0, escolhe qual conta a ULA faz"},
+        {"Sel", "seleção: com 0 passa a entrada A, com 1 passa a B"},
+        {"S0", "no MUX, o bit 0 da seleção; no somador, o bit 0 da soma"},
+        {"S1", "no MUX, o bit 1 da seleção; no somador, o bit 1 da soma"},
+        {"En", "permissão (enable): com 1 a peça funciona; com 0 fica parada"},
+        {"We", "permissão de gravar (write enable): com 1, a borda do clock grava D"},
+        {"Write", "gravar: com 1, a próxima borda guarda o que chega"},
+        {"Clk", "clock: a peça muda na borda de subida, quando o sinal passa de 0 para 1"},
+        {"Clock", "clock: o pulso que faz as memórias andarem, uma borda de cada vez"},
+        {"Rst", "reset: com 1, volta tudo ao começo (zera)"},
+        {"Clear", "limpar: apaga tudo o que estava guardado"},
+        {"D", "dado: o valor que entra para ser guardado"},
+        {"Q", "o valor guardado: o que a memória está lembrando"},
+        {"!Q", "o contrário de Q"},
+        {"Z", "zero: acende quando o resultado é 0"},
+        {"Ra", "qual registrador aparece na saída A"},
+        {"Rb", "qual registrador aparece na saída B"},
+        {"Rw", "qual registrador é gravado na borda, quando We é 1"},
+        {"PC", "contador de programa: o endereço da instrução"},
+        {"End", "endereço: qual posição da memória ler ou gravar"},
+        {"Instr", "a instrução: a palavra que veio da ROM"},
+        {"Dado", "o dado que a memória devolveu"},
+        {"Valor", "o valor que vai ser gravado na memória"},
+        {"Grava", "permissão para a RAM gravar: o We dela"},
+        {"Parou", "acende quando o programa termina"},
+        {"Inválida", "acende quando a palavra não é uma instrução que o computador conheça"},
+        {"Chaves", "o número das chaves de entrada, que o programa lê"},
+        {"Dir", "direção: 0 desloca para a esquerda, 1 para a direita"},
+        {"Sinal", "com 1, estende repetindo o bit de cima (o sinal); com 0, enche de zeros"},
+        {"P", "bit de paridade: completa a conta dos 1"},
+        {"V", "válido: acende quando alguma entrada pediu"},
+        {"J", "J do flip-flop J-K: liga Q na borda"},
+        {"K", "K do flip-flop J-K: desliga Q na borda; com J e K em 1, Q troca"},
+        {"T", "troca (toggle): com 1, Q se inverte a cada borda"},
+        {"Imm", "imediato: o número escrito dentro da instrução"},
+        {"Funct", "função: qual conta, nas instruções do tipo R"},
+        {"Shamt", "quantas casas deslocar"},
+        {"Rd", "o registrador que recebe o resultado"},
+        {"Rs", "o primeiro registrador lido"},
+        {"Rt", "o segundo registrador lido, ou o que recebe, no tipo I"},
+        {"ImprimeNum", "acende quando o syscall manda mostrar um número"},
+        {"ImprimeCar", "acende quando o syscall manda mostrar uma letra"},
+        {"Palavra", "o número da palavra na memória, sem os bits que escolhem o byte"},
+        {"Char", "o caractere, pelo seu código ASCII"},
+    };
+    for (const auto& [short_, meaning] : kNames) {
+        if (name == short_) return meaning;
+    }
+    return nullptr;
+}
+
+const char* chipAbout(std::string_view name) {
+    static constexpr std::pair<const char*, const char*> kChips[] = {
+        {"CPU 16 bits", "A CPU inteira: o PC busca a instrução na ROM, o decodificador a separa, a ULA calcula, a RAM é lida ou gravada, e o próximo PC é escolhido, tudo em um ciclo de clock."},
+        {"CPU 32 bits", "O MIPS inteiro: o PC busca a instrução na ROM, o decodificador a separa, a ULA calcula, a RAM é lida ou gravada, e o próximo PC é escolhido, tudo em um ciclo de clock."},
+        {"Decodificador", "Separa a instrução nos seus campos (op, registradores, imediato e o resto). São só fios: cada campo é um pedaço dos bits da palavra."},
+        {"Controle", "Olha o op (e o funct) e liga os sinais que dizem a cada parte o que fazer: gravar um registrador, usar o imediato, ler ou gravar a RAM, desviar."},
+        {"Contador", "O PC e a conta do próximo endereço: a instrução seguinte, ou o alvo de um desvio ou de um salto."},
+        {"Registradores", "O banco de registradores: duas leituras ao mesmo tempo, nas saídas A e B, e uma gravação na borda do clock."},
+        {"Execução", "A ULA e os multiplexadores em volta dela: o que entra na conta e o que volta para os registradores."},
+        {"ULA 32 bits", "Faz as contas de 32 bits: soma, subtração, E, OU, comparação e deslocamentos. Z diz se o resultado deu zero."},
+        {"Sistema", "Atende o syscall: mostra números e letras, lê as chaves e termina o programa, conforme o valor de $v0."},
+        {"Palavra", "Transforma um endereço em bytes no número da palavra da memória. A memória guarda palavras de 4 bytes, então os bits 1 e 0 do endereço só dizem qual byte dentro da palavra e ficam de fora; os bits seguintes escolhem a palavra. São só fios: um Separador abre o endereço, e um Juntador junta os bits que contam."},
+    };
+    for (const auto& [chip, about] : kChips) {
+        if (name == chip) return about;
+    }
+    return nullptr;
+}
+
+namespace {
+
+// The names on this board that mean something, each once, in the order they are met: what its inputs, outputs
+// and labels are called, and the pins of its parts.
+std::vector<std::pair<std::string, const char*>> boardNames(const Session& session) {
+    std::vector<std::pair<std::string, const char*>> out;
+    const auto add = [&](const std::string& name) {
+        const char* meaning = nameMeaning(name);
+        if (meaning == nullptr) return;
+        if (std::none_of(out.begin(), out.end(), [&](const auto& e) { return e.first == name; })) out.emplace_back(name, meaning);
+    };
+    for (const Part& part : session.board().parts()) {
+        if (!part.label.empty()) add(part.label);
+        if (part.kind == PartKind::Box || part.kind == PartKind::Chip) {
+            for (unsigned pin = 0; pin < pinCount(part); ++pin) add(pinName(part, pin));
+        }
+    }
+    return out;
+}
+
+constexpr std::size_t kGlossaryMost = 5;
+constexpr float kGlossaryEntry = 47.0f;
+
+// The room the names take at the foot of the right panel.
+float glossaryReserve(const Session& session) {
+    const std::size_t count = boardNames(session).size();
+    if (count == 0) return 0.0f;
+    return 44.0f + kGlossaryEntry * static_cast<float>(std::min(count, kGlossaryMost)) + (count > kGlossaryMost ? 18.0f : 0.0f);
+}
+
+}  // namespace
+
 int truthRowsVisible(const Session& session, int height) {
-    const float room = static_cast<float>(height) - tableTop(session) - 76.0f - 40.0f;
+    const float room = static_cast<float>(height) - tableTop(session) - 76.0f - 40.0f - glossaryReserve(session);
     return std::max(1, static_cast<int>(room / kTableRowHeight));
 }
 
@@ -2410,13 +2522,35 @@ void drawRightPanel(SDL_Renderer* renderer, const Session& session, int width, i
                     }
                 }
             }
-            const float below = static_cast<float>(height) - 58.0f;
+            const float below = static_cast<float>(height) - 58.0f - glossaryReserve(session);
             if (rows > visible) {
                 std::snprintf(text, sizeof text, i18n::tr("%d a %d de %d"), scroll + 1, std::min(rows, scroll + visible), rows);
                 write(renderer, Face::Regular, 12, left + 14, below, text, kTextDim);
             }
             if (table.hasMemory) write(renderer, Face::Regular, 12, left + 14, below + 18, "Cada linha come\xC3\xA7" "a com a mem\xC3\xB3ria zerada", kWarning);
             break;
+        }
+    }
+
+    // The short names on this board, explained: Ce, We, Op0 and the like, wherever they show up.
+    if (const std::vector<std::pair<std::string, const char*>> names = boardNames(session); !names.empty()) {
+        float y = static_cast<float>(height) - 34.0f - glossaryReserve(session);
+        fillRect(renderer, {left + 12, y, panelWidth - 24, 1.0f}, kRule);
+        write(renderer, Face::Medium, 14, left + 14, y + 24, "Nomes nesta placa", kText);
+        y += 44.0f;
+        const std::size_t count = std::min(names.size(), kGlossaryMost);
+        for (std::size_t i = 0; i < count; ++i) {
+            write(renderer, Face::Medium, 13, left + 14, y, names[i].first, kText);
+            const std::vector<std::string> lines = wrapped(renderer, Face::Regular, 12.0f, std::string(i18n::tr(names[i].second)), panelWidth - 28.0f);
+            for (std::size_t l = 0; l < lines.size() && l < 2; ++l) {
+                const std::string line = l == 1 && lines.size() > 2 ? fitted(renderer, Face::Regular, 12.0f, lines[1] + " …", panelWidth - 28.0f) : lines[l];
+                write(renderer, Face::Regular, 12.0f, left + 14, y + 15.0f + 14.0f * static_cast<float>(l), line, kTextDim);
+            }
+            y += kGlossaryEntry;
+        }
+        if (names.size() > count) {
+            write(renderer, Face::Regular, 12.0f, left + 14, y + 2.0f,
+                  i18n::format("… e mais {}: passe o mouse sobre o nome", {std::to_string(names.size() - count)}), kTextDim);
         }
     }
 
@@ -2713,6 +2847,22 @@ std::string xrayHex(std::uint32_t value) {
     std::snprintf(text, sizeof text, "0x%X", static_cast<unsigned>(value));
     return text;
 }
+// What an instruction is about to write, on the block it writes: a label filled in the instruction's colour, so it
+// stands out from the values travelling on the wires.
+void writeBadge(SDL_Renderer* renderer, float centreX, float middleY, const std::string& line, Color tone, float size) {
+    const float w = textWidth(renderer, Face::Medium, size, line) + 14.0f;
+    const SDL_FRect box{centreX - w / 2.0f, middleY - size * 0.95f, w, size * 1.9f};
+    fillRound(renderer, box, 6, tone);
+    write(renderer, Face::Medium, size, box.x + 7.0f, middleY + size * 0.36f, line, kBackground);
+}
+
+// A number in hexadecimal with all its digits, without 0x.
+std::string hexDigits(std::uint32_t value, int digits) {
+    char text[16];
+    std::snprintf(text, sizeof text, "%0*X", digits, static_cast<unsigned>(value));
+    return text;
+}
+
 std::string xrayNumber(std::uint16_t value) { return gZoom.hex ? xrayHex(value) : std::to_string(value); }
 std::string xraySigned(std::uint16_t value) { return gZoom.hex ? xrayHex(value) : std::to_string(static_cast<std::int16_t>(value)); }
 
@@ -3227,6 +3377,18 @@ void drawXrayPlan(SDL_Renderer* renderer, const ComputerState& state, const SDL_
         frameRound(renderer, box, 5, packet.now ? 1.6f : 1.0f, packet.color);
         write(renderer, Face::Mono, tagSize, box.x + 5.0f, packet.where.y + tagSize * 0.36f, packet.text, packet.moving ? kBackground : kText);
     }
+    // What it will write: the register and its new value, on the registers' write port; the RAM word, under the RAM.
+    if (running && !trace.halts) {
+        const float size = std::clamp(10.5f * scale, 8.5f, 13.0f);
+        if (trace.writeBack != InstructionTrace::WriteBack::None && stage >= 4) {
+            writeBadge(renderer, at({470, 0}).x, at({0, 286}).y,
+                       i18n::format("escreve {} em R{}", {xraySigned(trace.writtenValue), std::to_string(trace.writtenRegister)}), tone, size);
+        }
+        if (trace.writesMemory && stage >= 3) {
+            writeBadge(renderer, at({790, 0}).x, at({0, 320}).y,
+                       i18n::format("grava {} em 0x{}", {xraySigned(trace.memoryValue), hexDigits(trace.address, 4)}), tone, size);
+        }
+    }
     SDL_SetRenderClipRect(renderer, nullptr);
 }
 
@@ -3525,13 +3687,14 @@ std::vector<std::string> wrapCodeLine(const std::string& line, std::size_t width
     return pieces;
 }
 
-DebugLayout debugLayout(const ComputerState& state, const SDL_FRect& area) {
+DebugLayout debugLayout(const ComputerState& state, const SDL_FRect& area, bool withRegisters) {
     DebugLayout layout;
     const float gap = 6.0f;
     const float w = (area.w - 24.0f - static_cast<float>(kDebugButtonCount - 1) * gap) / static_cast<float>(kDebugButtonCount);
     for (int i = 0; i < kDebugButtonCount; ++i) layout.buttons[i] = {area.x + 12.0f + static_cast<float>(i) * (w + gap), area.y + 40.0f, w, 46.0f};
     layout.memory = {area.x + 8.0f, area.y + area.h - 8.0f - 100.0f, area.w - 16.0f, 100.0f};
-    layout.registers = {area.x + 8.0f, layout.memory.y - 8.0f - 120.0f, area.w - 16.0f, 120.0f};
+    const float registers = withRegisters ? 120.0f : 0.0f;  // left out where the view has them all
+    layout.registers = {area.x + 8.0f, layout.memory.y - (withRegisters ? 8.0f : 0.0f) - registers, area.w - 16.0f, registers};
     layout.program = {area.x + 8.0f, area.y + 96.0f, area.w - 16.0f, layout.registers.y - 8.0f - (area.y + 96.0f)};
     layout.rows = std::max(1, static_cast<int>((layout.program.h - 30.0f) / kDebugRow));
 
@@ -3587,8 +3750,8 @@ DebugLayout debugLayout(const ComputerState& state, const SDL_FRect& area) {
 
 }  // namespace
 
-DebugHit debuggerAt(const ComputerState& state, const SDL_FRect& area, float x, float y) {
-    const DebugLayout layout = debugLayout(state, area);
+DebugHit debuggerAt(const ComputerState& state, const SDL_FRect& area, float x, float y, bool withRegisters) {
+    const DebugLayout layout = debugLayout(state, area, withRegisters);
     for (int i = 0; i < kDebugButtonCount; ++i) {
         if (inside(layout.buttons[i], x, y)) return {kDebugActions[i], 0};
     }
@@ -3603,7 +3766,7 @@ DebugHit debuggerAt(const ComputerState& state, const SDL_FRect& area, float x, 
 }
 
 void drawDebugger(SDL_Renderer* renderer, const ComputerState& state, const DebugView& view, const SDL_FRect& area, float mouseX, float mouseY) {
-    const DebugLayout layout = debugLayout(state, area);
+    const DebugLayout layout = debugLayout(state, area, view.registersInDebugger);
     const InstructionTrace trace = traceInstruction(state);
     const Color tone = instructionTone(trace);
     fillRect(renderer, area, kPanel);
@@ -3676,8 +3839,6 @@ void drawDebugger(SDL_Renderer* renderer, const ComputerState& state, const Debu
 
     // The registers, in two columns; the ones the last instruction changed stand out, as in an IDE.
     const SDL_FRect registers = layout.registers;
-    fillRound(renderer, registers, 8, kPage);
-    write(renderer, Face::Medium, 12.5f, registers.x + 10.0f, registers.y + 18.0f, "Registradores", kTextDim);
     const float column = (registers.w - 20.0f) / 2.0f;
     const auto cell = [&](float x, float y, const char* name, std::uint16_t value, bool changed, float width) {
         if (changed) fillRound(renderer, {x - 4.0f, y, width, kDebugRow}, 4, Color{92, 84, 30});
@@ -3690,15 +3851,21 @@ void drawDebugger(SDL_Renderer* renderer, const ComputerState& state, const Debu
         const float w = textWidth(renderer, Face::Regular, 12, text);
         write(renderer, Face::Regular, 12, x + width - 12.0f - w, y + 13.0f, text, changed ? kText : kTextDim);
     };
-    for (unsigned r = 0; r < 8; ++r) {
+    for (unsigned r = 0; r < 8 && registers.h > 0.0f; ++r) {
+        if (r == 0) {
+            fillRound(renderer, registers, 8, kPage);
+            write(renderer, Face::Medium, 12.5f, registers.x + 10.0f, registers.y + 18.0f, "Registradores", kTextDim);
+        }
         char name[4];
         std::snprintf(name, sizeof name, "R%u", r);
         const float x = registers.x + 14.0f + static_cast<float>(r / 4) * column;
         const float y = registers.y + 26.0f + static_cast<float>(r % 4) * kDebugRow;
         cell(x, y, name, state.registers[r], view.hasBefore && view.before[r] != state.registers[r], column - 6.0f);
     }
-    cell(registers.x + 14.0f, registers.y + 26.0f + 4.0f * kDebugRow + 2.0f, "PC", state.pc, false, column - 6.0f);
-    cell(registers.x + 14.0f + column, registers.y + 26.0f + 4.0f * kDebugRow + 2.0f, "Saída", state.output, false, column - 6.0f);
+    if (registers.h > 0.0f) {
+        cell(registers.x + 14.0f, registers.y + 26.0f + 4.0f * kDebugRow + 2.0f, "PC", state.pc, false, column - 6.0f);
+        cell(registers.x + 14.0f + column, registers.y + 26.0f + 4.0f * kDebugRow + 2.0f, "Saída", state.output, false, column - 6.0f);
+    }
 
     // The first words of memory, the same way.
     const SDL_FRect memory = layout.memory;
@@ -3840,12 +4007,12 @@ constexpr InstructionHelp kMipsHelp[] = {
     {"move $d, $s", "Copia $s para $d. O montador escreve addu $d, $zero, $s.", "move $a0, $t2", Format::Pseudo, kToneAlu, "$t2 = 42  →  $a0 = 42"},
     {"Números", "", "", Format::Text, kToneNumber},
     {"li $t, n", "Põe qualquer número de 32 bits em $t. Um número pequeno vira uma instrução; um grande, lui e ori.", "li $t0, 100000", Format::Pseudo, kToneNumber, "→  $t0 = 100000"},
-    {"lui $t, n", "Põe n nos 16 bits de cima de $t, com zeros embaixo.", "lui $t0, 0x1001", Format::Text, kToneNumber, "→  $t0 = 0x10010000"},
-    {"la $t, rótulo", "Põe em $t o endereço do rótulo, com lui e ori: para percorrer um vetor do .data.", "la $t0, vetor", Format::Pseudo, kToneNumber, "→  $t0 = 0x10010000, onde vetor começa"},
+    {"lui $t, n", "Põe n nos 16 bits de cima de $t, com zeros embaixo.", "lui $t0, 0x1234", Format::Text, kToneNumber, "→  $t0 = 0x12340000"},
+    {"la $t, rótulo", "Põe em $t o endereço do rótulo, com lui e ori: para percorrer um vetor do .data.", "la $t0, vetor", Format::Pseudo, kToneNumber, "→  $t0 = 0x00002000, onde vetor começa"},
     {"Memória", "", "", Format::Text, kToneMemory},
     {"lw $t, n($s)", "Lê a palavra da RAM no endereço $s + n e guarda em $t. Os endereços contam bytes: as palavras vão de 4 em 4.",
-     "lw $t1, 4($t0)", Format::Text, kToneMemory, "$t0 = 0x10010000  →  $t1 = a 2ª palavra do .data"},
-    {"sw $t, n($s)", "Grava $t na RAM, no endereço $s + n.", "sw $ra, 0($sp)", Format::Text, kToneMemory, "$sp = 0x7FFFEFFC  →  a pilha guarda $ra"},
+     "lw $t1, 4($t0)", Format::Text, kToneMemory, "$t0 = 0x00002000  →  $t1 = a 2ª palavra do .data"},
+    {"sw $t, n($s)", "Grava $t na RAM, no endereço $s + n.", "sw $ra, 0($sp)", Format::Text, kToneMemory, "$sp = 0x00003FFC  →  a pilha guarda $ra"},
     {"lw $t, rótulo", "Lê a palavra que está no rótulo do .data.", "lw $t1, n", Format::Pseudo, kToneMemory, "→  $t1 = o valor guardado em n"},
     {"Caminho", "", "", Format::Text, kToneBranch},
     {"beq $s, $t, rótulo", "Se $s for igual a $t, desvia para o rótulo; senão, segue.", "beq $t0, $zero, fim", Format::Text, kToneBranch, "$t0 = 0  →  vai para fim"},
@@ -3854,12 +4021,12 @@ constexpr InstructionHelp kMipsHelp[] = {
      "bge $t3, $t1, fim", Format::Pseudo, kToneBranch, "$t3 = 7, $t1 = 5  →  vai para fim"},
     {"j rótulo", "Salta para o rótulo, sempre.", "j laco", Format::Text, kToneJump, "→  vai para laco"},
     {"jal rótulo", "Chama uma função: salta e guarda em $ra o endereço da instrução seguinte.", "jal fib", Format::Text, kToneJump, "→  $ra = o endereço seguinte, e vai para fib"},
-    {"jr $s", "Salta para o endereço em $s. jr $ra volta de uma função.", "jr $ra", Format::Text, kToneJump, "$ra = 0x00400010  →  volta para lá"},
+    {"jr $s", "Salta para o endereço em $s. jr $ra volta de uma função.", "jr $ra", Format::Text, kToneJump, "$ra = 0x00000010  →  volta para lá"},
     {"Mundo: syscall", "", "", Format::Text, kToneWorld},
     {"syscall", "Pede algo de fora da CPU, pelo código em $v0: 1 mostra o número em $a0, 11 mostra o caractere em $a0, 5 lê as chaves para $v0, "
      "10 termina o programa.", "syscall", Format::Text, kToneWorld, "$v0 = 1, $a0 = 42  →  a saída mostra 42"},
     {"Escrita", "", "", Format::Text, kWirePreview},
-    {".data e .text", "O que vem depois de .data vai para a RAM, a partir de 0x10010000; depois de .text, para a ROM, a partir de 0x00400000.",
+    {".data e .text", "O que vem depois de .data vai para a RAM, a partir de 0x00002000; depois de .text, para a ROM, a partir de 0x00000000.",
      ".data", Format::Text, kWirePreview},
     {".word a, b, c", "Palavras de dados, uma depois da outra. .space n reserva n bytes zerados.", "vetor: .word 1, 2, 3", Format::Text, kWirePreview},
     {"nome:", "Um rótulo: dá nome ao endereço seguinte, de uma instrução ou de um dado.", "laco:", Format::Text, kWirePreview},
@@ -6794,40 +6961,187 @@ constexpr float kPanelMemoryRow = 17.0f;
 constexpr float kStepRow = 40.0f;
 
 // Where a computer's panel puts its pieces, the same on both: the architecture on top, and under it what each
-// instruction did, beside the memory the program uses.
+// instruction did, beside the memory the program uses. On the right, always in sight, every register, as MARS
+// and Ripes keep them, and under them what the last instruction wrote.
 struct PanelLayout {
-    SDL_FRect plan, steps, memory;
+    SDL_FRect plan, steps, memory, registers, written;
 };
 
 PanelLayout panelLayout(const SDL_FRect& area) {
     PanelLayout l;
     const float left = area.x + 10.0f;
-    const float width = area.w - 20.0f;
     const float top = area.y + 58.0f;
     const float bottom = area.y + area.h - 10.0f;
+    const float side = std::clamp(area.w * 0.24f, 236.0f, 300.0f);
+    const float width = area.w - 30.0f - side;
     const float boxes = std::clamp(area.h * 0.3f, 150.0f, 260.0f);
     l.plan = {left, top, width, std::max(120.0f, bottom - boxes - 10.0f - top)};
-    const float memoryWidth = std::min(420.0f, width * 0.4f);
+    const float memoryWidth = std::min(420.0f, width * 0.46f);
     l.steps = {left, bottom - boxes, width - memoryWidth - 10.0f, boxes};
     l.memory = {left + width - memoryWidth, bottom - boxes, memoryWidth, boxes};
+    const float written = std::clamp((bottom - top) * 0.25f, 112.0f, 150.0f);
+    l.registers = {left + width + 10.0f, top, side, bottom - top - written - 10.0f};
+    l.written = {l.registers.x, bottom - written, side, written};
     return l;
 }
 
+constexpr Color kWritten{92, 84, 30};          // a register or a word the last instruction wrote, as it stays
+constexpr Color kWrittenFlash{214, 172, 52};   // and the moment it's written
+constexpr Color kWrittenEdge{240, 204, 92};
+
+// The mark on whatever the last instruction wrote: bright the moment it's written, then a steady amber with a
+// frame, until the next instruction.
+void markWritten(SDL_Renderer* renderer, const SDL_FRect& r, float glow) {
+    const float g = std::clamp(glow, 0.0f, 1.0f);
+    fillRound(renderer, r, 4, mixed(kWritten, kWrittenFlash, 0.6f * g));
+    frameRound(renderer, r, 4, 1.0f + 1.2f * g, kWrittenEdge);
+}
+
+// A value in the base the panel shows: signed decimal, or hexadecimal with all its digits.
+std::string panelValue(std::uint32_t value, unsigned bits) {
+    if (gZoom.hex) return bits == 16 ? hex32(value).substr(4) : hex32(value);
+    return bits == 16 ? std::to_string(static_cast<std::int16_t>(value)) : std::to_string(static_cast<std::int32_t>(value));
+}
+
+// One register in the panel's column: its name and value, lit if the last instruction wrote it.
+void drawPanelRegister(SDL_Renderer* renderer, float x, float y, float w, float h, const std::string& name, std::uint32_t value, unsigned bits,
+                       bool changed, float glow) {
+    if (changed) markWritten(renderer, {x - 4.0f, y, w, h - 2.0f}, glow);
+    const float baseline = y + h / 2.0f + 4.0f;
+    write(renderer, Face::Medium, 12.5f, x, baseline, name, kText);
+    const std::string shown = panelValue(value, bits);
+    const float vw = textWidth(renderer, Face::Mono, 12.0f, shown);
+    write(renderer, Face::Mono, 12.0f, x + w - 10.0f - vw, baseline, shown, changed ? kText : value != 0 ? kKnobOn : kTextOff);
+}
+
+// The 32 registers in two columns, $zero to $t7 and $s0 to $ra, then the PC.
+void drawRegisters32Panel(SDL_Renderer* renderer, const Computer32State& state, const DebugView* debug, const SDL_FRect& box) {
+    const float rowHeight = std::min(22.0f, box.h / 17.0f);
+    const float columnWidth = box.w / 2.0f;
+    const bool known = debug != nullptr && debug->hasBefore;
+    const float glow = debug != nullptr ? debug->glow : 0.0f;
+    for (unsigned r = 0; r < 32; ++r) {
+        const float x = box.x + (r < 16 ? 0.0f : columnWidth);
+        const float y = box.y + rowHeight * static_cast<float>(r % 16);
+        const bool changed = known && debug->before32[r] != state.registers[r];
+        drawPanelRegister(renderer, x, y, columnWidth - 2.0f, rowHeight, std::string(mips::registerName(r)), state.registers[r], 32, changed, glow);
+    }
+    drawPanelRegister(renderer, box.x, box.y + rowHeight * 16.0f, columnWidth - 2.0f, rowHeight, "PC", state.pc, 32, false, 0.0f);
+}
+
+// The 16-bit computer's eight registers, the PC and the output, each with its value in both bases.
+void drawRegisters16Panel(SDL_Renderer* renderer, const ComputerState& state, const DebugView* debug, const SDL_FRect& box) {
+    const float rowHeight = std::min(24.0f, box.h / 10.0f);
+    const bool known = debug != nullptr && debug->hasBefore;
+    const float glow = debug != nullptr ? debug->glow : 0.0f;
+    const auto row = [&](int i, const std::string& name, std::uint16_t value, bool changed) {
+        const float y = box.y + rowHeight * static_cast<float>(i);
+        if (changed) markWritten(renderer, {box.x - 4.0f, y, box.w + 8.0f, rowHeight - 2.0f}, glow);
+        const float baseline = y + rowHeight / 2.0f + 4.0f;
+        write(renderer, Face::Medium, 12.5f, box.x, baseline, name, kText);
+        write(renderer, Face::Mono, 12.0f, box.x + 56.0f, baseline, hex32(value).substr(4), changed ? kText : value != 0 ? kKnobOn : kTextOff);
+        const std::string number = std::to_string(static_cast<std::int16_t>(value));
+        write(renderer, Face::Regular, 12.5f, box.x + box.w - textWidth(renderer, Face::Regular, 12.5f, number), baseline, number, changed ? kText : kTextDim);
+    };
+    for (int r = 0; r < 8; ++r) row(r, "R" + std::to_string(r), state.registers[static_cast<std::size_t>(r)], known && debug->before[static_cast<std::size_t>(r)] != state.registers[static_cast<std::size_t>(r)]);
+    row(8, "PC", state.pc, false);
+    row(9, "Saída", state.output, false);
+}
+
+// One thing the last instruction wrote, in words: where, the new value in large type, and what was there before.
+struct Written {
+    std::string where;  // "$t0", "0x00002000 (contador)"
+    std::uint32_t value = 0, before = 0;
+};
+
+void drawWrittenBox(SDL_Renderer* renderer, const SDL_FRect& r, const DebugView* debug, const std::vector<Written>& written, unsigned bits) {
+    const float glow = debug != nullptr ? debug->glow : 0.0f;
+    const bool any = !written.empty();
+    fillRound(renderer, r, 8, any ? mixed(kPanel, kWritten, 0.35f + 0.4f * glow) : kPanel);
+    frameRound(renderer, r, 8, any ? 1.0f + 1.2f * glow : 1.0f, any ? kWrittenEdge : kRule);
+    write(renderer, Face::Medium, 13.0f, r.x + 12.0f, r.y + 20.0f, "O que a última instrução gravou", any ? kText : kTextDim);
+    const SDL_FRect in{r.x + 12.0f, r.y + 30.0f, r.w - 24.0f, r.h - 36.0f};
+    const std::vector<Step32>* steps = debug != nullptr ? debug->steps : nullptr;
+    float y = in.y + 12.0f;
+    if (steps != nullptr && !steps->empty() && debug->hasBefore) {
+        write(renderer, Face::Mono, 12.0f, in.x, y, fitted(renderer, Face::Mono, 12.0f, steps->back().instruction, in.w), kTextDim);
+        y += 22.0f;
+    }
+    if (debug == nullptr || !debug->hasBefore) {
+        const std::vector<std::string> lines =
+            wrapped(renderer, Face::Regular, 12.5f, "Rode uma instrução: o que ela gravar, num registrador ou na memória, aparece aqui e acende na lista.", in.w);
+        for (std::size_t i = 0; i < lines.size(); ++i) write(renderer, Face::Regular, 12.5f, in.x, in.y + 12.0f + 17.0f * static_cast<float>(i), lines[i], kTextDim);
+        return;
+    }
+    if (!any) {
+        const std::vector<std::string> lines = wrapped(renderer, Face::Regular, 12.5f, "Nada mudou nos registradores nem na memória.", in.w);
+        for (std::size_t i = 0; i < lines.size(); ++i) write(renderer, Face::Regular, 12.5f, in.x, y + 17.0f * static_cast<float>(i), lines[i], kTextDim);
+        return;
+    }
+    for (const Written& w : written) {
+        if (y + 26.0f > in.y + in.h) break;
+        write(renderer, Face::Medium, 13.5f, in.x, y, fitted(renderer, Face::Medium, 13.5f, w.where, in.w), kWrittenEdge);
+        y += 20.0f;
+        const std::string value = panelValue(w.value, bits);
+        write(renderer, Face::Mono, 16.0f, in.x, y, value, kText);
+        const float vx = in.x + textWidth(renderer, Face::Mono, 16.0f, value) + 12.0f;
+        const std::string was = i18n::format("antes era {}", {panelValue(w.before, bits)});
+        if (vx + textWidth(renderer, Face::Regular, 12.0f, was) <= in.x + in.w) write(renderer, Face::Regular, 12.0f, vx, y, was, kTextDim);
+        y += 24.0f;
+    }
+}
+
+std::vector<Written> written32(const Computer32State& state, const DebugView* debug) {
+    std::vector<Written> out;
+    if (debug == nullptr || !debug->hasBefore) return out;
+    for (unsigned r = 0; r < 32; ++r) {
+        if (debug->before32[r] != state.registers[r]) out.push_back({std::string(mips::registerName(r)), state.registers[r], debug->before32[r]});
+    }
+    if (debug->memoryBefore32.size() == state.memory.size()) {
+        for (std::size_t w = 0; w < state.memory.size(); ++w) {
+            if (debug->memoryBefore32[w] == state.memory[w]) continue;
+            std::string where = "0x" + hex32(static_cast<std::uint32_t>(4 * w));
+            for (const auto& [name, at] : state.dataLabels) {
+                if (at == w) where += " (" + name + ")";
+            }
+            out.push_back({where, state.memory[w], debug->memoryBefore32[w]});
+        }
+    }
+    return out;
+}
+
+std::vector<Written> written16(const ComputerState& state, const DebugView* debug) {
+    std::vector<Written> out;
+    if (debug == nullptr || !debug->hasBefore) return out;
+    for (std::size_t r = 0; r < 8; ++r) {
+        if (debug->before[r] != state.registers[r]) out.push_back({"R" + std::to_string(r), state.registers[r], debug->before[r]});
+    }
+    if (debug->outputBefore16 != state.output) out.push_back({i18n::tr("Saída"), state.output, debug->outputBefore16});
+    if (debug->ramBefore16.size() == state.ramWords.size()) {
+        for (std::size_t w = 0; w < state.ramWords.size(); ++w) {
+            if (debug->ramBefore16[w] != state.ramWords[w]) out.push_back({i18n::format("memória 0x{}", {hex32(static_cast<std::uint32_t>(w)).substr(4)}), state.ramWords[w], debug->ramBefore16[w]});
+        }
+    }
+    return out;
+}
+
 // The words a program is using, from the start of .data: named, holding something, read or written now, or
-// just changed. The list grows to two words past the last of them; the stack, at the RAM's far end, is left
-// to its own box.
+// just changed. The list grows to two words past the last of them; the stack, at the RAM's top, is not in it.
+// Counted in rows from .data on.
 std::uint32_t usedRows32(const Computer32State& state, const DebugView* debug) {
     const auto words = static_cast<std::uint32_t>(state.memory.size());
-    const std::uint32_t stackWord = (state.registers[mips::kSp] >> 2) % std::max(1u, words);
-    const std::uint32_t end = stackWord > words / 2 ? stackWord : words;  // where the stack starts, when $sp is high
-    std::uint32_t last = 0;
-    for (std::uint32_t w = 0; w < end; ++w) {
+    const auto start = static_cast<std::uint32_t>(mips::kDataWord);
+    if (words <= start) return 0;
+    const std::uint32_t stackWord = (state.registers[mips::kSp] >> 2) % words;
+    const std::uint32_t end = stackWord > start ? stackWord : words;  // the stack takes the RAM's top
+    std::uint32_t last = start;
+    for (std::uint32_t w = start; w < end; ++w) {
         bool used = state.memory[w] != 0 || static_cast<int>(w) == state.accessed;
         if (debug != nullptr && debug->hasBefore && debug->memoryBefore32.size() == words && debug->memoryBefore32[w] != state.memory[w]) used = true;
         for (const auto& [name, at] : state.dataLabels) used = used || at == w;
         if (used) last = w;
     }
-    return std::min(end, std::max(8u, last + 3u));
+    return std::min(end - start, std::max(8u, last - start + 3u));
 }
 
 int memoryPanelVisible(const SDL_FRect& inner) { return std::max(1, static_cast<int>((inner.h - 34.0f) / kPanelMemoryRow)); }
@@ -6835,28 +7149,31 @@ int memoryPanelVisible(const SDL_FRect& inner) { return std::max(1, static_cast<
 // The RAM's words from the start of .data, as far as the program uses them: each with its address, its value,
 // the .data label naming it and the registers pointing at it. The word the next lw or sw uses is framed; the one
 // the last instruction changed is lit, with what it was before. A line above and one below say more memory is
-// there, outside the list. The RAM keeps 1024 words, picked by an address's bits 11 to 2, so $gp (0x10008000)
-// falls on the first word, the same as .data.
+// there, outside the list. The RAM keeps 4096 words, one for every address up to 0x3FFC: each word sits at 4 times its
+// place, the address the registers hold.
 void drawMemory32(SDL_Renderer* renderer, const Computer32State& state, const DebugView* debug, const SDL_FRect& box) {
-    const auto words = static_cast<std::uint32_t>(mips::kMemoryWords);
+    const auto words = static_cast<std::uint32_t>(mips::kRamWords);
     if (state.memory.size() < words) {
         write(renderer, Face::Regular, 12.5f, box.x, box.y + 12.0f, "Este computador não tem RAM ligada.", kTextDim);
         return;
     }
+    const auto start = static_cast<std::uint32_t>(mips::kDataWord);
     const std::uint32_t total = usedRows32(state, debug);
     const int visible = memoryPanelVisible(box);
     const int maxFirst = std::max(0, static_cast<int>(total) - visible);
     const auto first = static_cast<std::uint32_t>(std::clamp(debug != nullptr ? debug->memoryRow : 0, 0, maxFirst));
     write(renderer, Face::Regular, 11.5f, box.x, box.y + 8.0f,
-          first == 0 ? "… antes de .data: o fim da RAM, onde fica a pilha" : i18n::format("… {} palavras acima: role para ver", {std::to_string(first)}),
+          fitted(renderer, Face::Regular, 11.5f,
+                 first == 0 ? std::string(i18n::tr("… antes do .data: a área do $gp, a partir de 0x00001800")) : i18n::format("… {} palavras acima: role para ver", {std::to_string(first)}),
+                 box.w),
           kTextOff);
     for (std::uint32_t row = 0; row < static_cast<std::uint32_t>(visible); ++row) {
-        const std::uint32_t word = first + row;
-        if (word >= total) break;
+        if (first + row >= total) break;
+        const std::uint32_t word = start + first + row;
         const std::uint32_t value = state.memory[word];
         const float y = box.y + 26.0f + kPanelMemoryRow * static_cast<float>(row);
         const bool changed = debug != nullptr && debug->hasBefore && debug->memoryBefore32.size() == words && debug->memoryBefore32[word] != value;
-        if (changed) fillRound(renderer, {box.x - 4.0f, y - 12.0f, box.w + 8.0f, 16.0f}, 4, Color{92, 84, 30});
+        if (changed) markWritten(renderer, {box.x - 4.0f, y - 12.0f, box.w + 8.0f, 16.0f}, debug->glow);
         if (static_cast<int>(word) == state.accessed) frameRound(renderer, {box.x - 4.0f, y - 12.0f, box.w + 8.0f, 16.0f}, 4, 1.2f, kWirePreview);
         // Who names this word: its .data labels, then the registers holding an address on it.
         std::string names;
@@ -6867,7 +7184,7 @@ void drawMemory32(SDL_Renderer* renderer, const Computer32State& state, const De
         static constexpr unsigned kOrder[] = {28, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 31};
         for (const unsigned r : kOrder) {  // $gp first; not $at, the assembler's own, nor $sp, which has its box
             const std::uint32_t v = state.registers[r];
-            if ((v >> 28) != 1u || (v >> 2) % words != word) continue;  // addresses near .data and $gp only
+            if (v < 0x1000u || v >= 4u * words || (v >> 2) != word) continue;  // addresses in the RAM only
             pointers += (pointers.empty() ? "" : " ") + std::string(mips::registerName(r));
         }
         float x = box.x;
@@ -6877,7 +7194,7 @@ void drawMemory32(SDL_Renderer* renderer, const Computer32State& state, const De
             x += textWidth(renderer, Face::Medium, 12.0f, shown) + 6.0f;
         }
         if (!pointers.empty() && x < box.x + 80.0f) write(renderer, Face::Medium, 11.5f, x, y, fitted(renderer, Face::Medium, 11.5f, pointers, box.x + 84.0f - x), kWirePreview);
-        write(renderer, Face::Mono, 11.5f, box.x + 88.0f, y, hex32(mips::kDataBase + 4u * word), kTextDim);
+        write(renderer, Face::Mono, 11.5f, box.x + 88.0f, y, hex32(4u * word), kTextDim);
         write(renderer, Face::Mono, 12.0f, box.x + 158.0f, y, hex32(value), value != 0 ? kKnobOn : kTextOff);
         std::string decimal = std::to_string(static_cast<std::int32_t>(value));
         if (changed) decimal = i18n::format("era {}, agora {}", {std::to_string(static_cast<std::int32_t>(debug->memoryBefore32[word])), decimal});
@@ -6886,7 +7203,8 @@ void drawMemory32(SDL_Renderer* renderer, const Computer32State& state, const De
     }
     const std::uint32_t shownEnd = std::min(total, first + static_cast<std::uint32_t>(visible));
     const std::string below = shownEnd < total ? i18n::format("… {} palavras abaixo: role para ver", {std::to_string(total - shownEnd)})
-                                               : i18n::format("… e mais {} palavras livres, até a pilha", {std::to_string(words - total)});
+                                               : i18n::format("… e mais {} palavras livres, até a pilha",
+                                                              {std::to_string(((state.registers[mips::kSp] >> 2) % words) - std::min((state.registers[mips::kSp] >> 2) % words, start + total))});
     write(renderer, Face::Regular, 11.5f, box.x, box.y + 26.0f + kPanelMemoryRow * static_cast<float>(visible) + 2.0f, below, kTextDim);
 }
 
@@ -6945,7 +7263,7 @@ void drawMemory16(SDL_Renderer* renderer, const ComputerState& state, const Debu
         const std::uint16_t value = state.ramWords[word];
         const float y = box.y + 26.0f + kPanelMemoryRow * static_cast<float>(row);
         const bool changed = debug != nullptr && debug->hasBefore && debug->ramBefore16.size() == words && debug->ramBefore16[word] != value;
-        if (changed) fillRound(renderer, {box.x - 4.0f, y - 12.0f, box.w + 8.0f, 16.0f}, 4, Color{92, 84, 30});
+        if (changed) markWritten(renderer, {box.x - 4.0f, y - 12.0f, box.w + 8.0f, 16.0f}, debug->glow);
         if (static_cast<int>(word) == state.accessed) frameRound(renderer, {box.x - 4.0f, y - 12.0f, box.w + 8.0f, 16.0f}, 4, 1.2f, kWirePreview);
         write(renderer, Face::Mono, 12.0f, box.x, y, "0x" + hex32(word).substr(4), kTextDim);
         write(renderer, Face::Mono, 12.0f, box.x + 64.0f, y, hex32(value).substr(4), value != 0 ? kKnobOn : kTextOff);
@@ -6964,6 +7282,8 @@ void drawPanelBelow16(SDL_Renderer* renderer, const ComputerState& state, const 
     const PanelLayout l = panelLayout(area);
     drawSteps32(renderer, debug, titledBox(renderer, l.steps, "Passo a passo: o que cada instrução fez"));
     drawMemory16(renderer, state, debug, titledBox(renderer, l.memory, "Memória"));
+    drawRegisters16Panel(renderer, state, debug, titledBox(renderer, l.registers, "Registradores"));
+    drawWrittenBox(renderer, l.written, debug, written16(state, debug), 16);
 }
 
 }  // namespace
@@ -6975,6 +7295,11 @@ int panel32MemoryMaxRow(const Computer32State& state, const DebugView& debug, co
 }
 
 SDL_FRect panelMemoryArea(const SDL_FRect& area) { return panelLayout(area).memory; }
+
+int panelMemoryRows(const SDL_FRect& area) {
+    const SDL_FRect box = panelLayout(area).memory;
+    return memoryPanelVisible({box.x + 12.0f, box.y + 30.0f, box.w - 24.0f, box.h - 36.0f});
+}
 
 SDL_FRect panelPlanArea(const SDL_FRect& area) { return panelLayout(area).plan; }
 
@@ -7015,7 +7340,7 @@ MemoryLayout memoryLayout(SDL_Renderer* renderer, const MemoryView& view, const 
     if (l.note.size() > 2) l.note.resize(2);
     l.listTop = area.y + 64.0f + 18.0f * static_cast<float>(l.note.size()) + 26.0f;
     l.rows = std::max(1, static_cast<int>((area.y + area.h - 30.0f - l.listTop) / kMemoryRowHeight));
-    const float registersWidth = view.registers.empty() ? 0.0f : view.registers.size() > 12 ? std::min(340.0f, area.w * 0.34f) : std::min(230.0f, area.w * 0.28f);
+    const float registersWidth = view.registers.empty() ? 0.0f : view.registers.size() > 12 ? std::clamp(area.w * 0.27f, 250.0f, 340.0f) : std::min(230.0f, area.w * 0.28f);
     l.listRight = area.x + area.w - 16.0f - (registersWidth > 0.0f ? registersWidth + 18.0f : 0.0f);
     if (registersWidth > 0.0f) {
         l.registers = {area.x + area.w - 16.0f - registersWidth, l.listTop - 34.0f, registersWidth, area.y + area.h - 24.0f - (l.listTop - 34.0f)};
@@ -7076,11 +7401,11 @@ void drawMemoryView(SDL_Renderer* renderer, const MemoryView& view, const SDL_FR
     const float xValue = x0 + (roomy ? 140.0f : view.bits == 16 ? 90.0f : 116.0f);
     const float xOther = xValue + std::max(roomy ? 130.0f : 96.0f, textWidth(renderer, Face::Medium, 12.0f, valueHead) + 18.0f);
     const float xNames = xOther + std::max(roomy ? 130.0f : 96.0f, textWidth(renderer, Face::Medium, 12.0f, otherHead) + 18.0f);
-    const float xChange = xNames + (roomy ? 240.0f : 110.0f);
+    const float xChange = std::max(xNames + (roomy ? 240.0f : 110.0f), l.listRight - 120.0f);  // the names take what's left
     write(renderer, Face::Medium, 12.0f, x0, l.listTop - 8.0f, "Endereço", kTextDim);
     write(renderer, Face::Medium, 12.0f, xValue, l.listTop - 8.0f, valueHead, kTextDim);
     write(renderer, Face::Medium, 12.0f, xOther, l.listTop - 8.0f, otherHead, kTextDim);
-    write(renderer, Face::Medium, 12.0f, xNames, l.listTop - 8.0f, "Quem aponta", kTextDim);
+    write(renderer, Face::Medium, 12.0f, xNames, l.listTop - 8.0f, view.step == 4 ? "Quem aponta ou instrução" : "Quem aponta", kTextDim);
     write(renderer, Face::Medium, 12.0f, xChange, l.listTop - 8.0f, "Última mudança", kTextDim);
     const int total = static_cast<int>(view.words.size());
     const bool known = view.before.size() == view.words.size();
@@ -7092,7 +7417,7 @@ void drawMemoryView(SDL_Renderer* renderer, const MemoryView& view, const SDL_FR
         const SDL_FRect row{x0 - 6.0f, l.listTop + kMemoryRowHeight * static_cast<float>(r), l.listRight - x0 + 10.0f, kMemoryRowHeight - 2.0f};
         const bool changed = known && view.before[word] != value;
         if (changed) {
-            fillRound(renderer, row, 5, Color{92, 84, 30});
+            markWritten(renderer, row, view.glow);
         } else if (r % 2 == 1) {
             fillRect(renderer, row, kPanel);
         }
@@ -7137,7 +7462,7 @@ void drawMemoryView(SDL_Renderer* renderer, const MemoryView& view, const SDL_FR
             }
             const float x = regs.x + static_cast<float>(column) * columnWidth;
             const float y = regs.y + static_cast<float>(row) * rowHeight;
-            if (reg.changed) fillRound(renderer, {x - 4.0f, y, columnWidth - 6.0f, rowHeight - 2.0f}, 4, Color{92, 84, 30});
+            if (reg.changed) markWritten(renderer, {x - 4.0f, y, columnWidth - 6.0f, rowHeight - 2.0f}, view.glow);
             const float baseline = y + rowHeight / 2.0f + 4.0f;
             write(renderer, Face::Medium, 12.5f, x, baseline, reg.name, kText);
             const std::string value = view.hex ? memoryHexText(view, reg.value) : memoryDecimalText(view, reg.value);
@@ -7173,6 +7498,8 @@ void drawComputer32Panel(SDL_Renderer* renderer, const Computer32State& state, c
     drawZoomButtons(renderer, l.plan, mouseX, mouseY);
     drawSteps32(renderer, debug, titledBox(renderer, l.steps, "Passo a passo: o que cada instrução fez"));
     drawMemory32(renderer, state, debug, titledBox(renderer, l.memory, "Memória"));
+    drawRegisters32Panel(renderer, state, debug, titledBox(renderer, l.registers, "Registradores"));
+    drawWrittenBox(renderer, l.written, debug, written32(state, debug), 32);
 }
 
 namespace {
@@ -7634,6 +7961,17 @@ void drawXray32Plan(SDL_Renderer* renderer, const Trace32& t, bool running, cons
         frameRound(renderer, box, 5, packet.now ? 1.6f : 1.0f, packet.color);
         write(renderer, Face::Mono, tagSize, box.x + 5.0f, packet.where.y + tagSize * 0.36f, packet.text, packet.moving ? kBackground : kText);
     }
+    // What it will write: the register and its new value, on the registers' write port; the RAM word, under the RAM.
+    if (running && !t.halts) {
+        const float size = std::clamp(10.5f * scale, 8.5f, 13.0f);
+        if (t.back != Trace32::Back::None && stage >= 4) {
+            writeBadge(renderer, at({510, 0}).x, at({0, 268}).y - size * 0.35f,
+                       i18n::format("escreve {} em {}", {decimal32(t.writtenValue), std::string(mips::registerName(t.written))}), tone, size);
+        }
+        if (t.writesMemory && stage >= 3) {
+            writeBadge(renderer, at({834, 0}).x, at({0, 176}).y, i18n::format("grava {} em 0x{}", {decimal32(t.memoryValue), hexDigits(t.address, 8)}), tone, size);
+        }
+    }
     SDL_SetRenderClipRect(renderer, nullptr);
 }
 
@@ -7708,13 +8046,14 @@ void drawXray32(SDL_Renderer* renderer, const Computer32State& state, const SDL_
 
 namespace {
 
-DebugLayout debugLayout32(const Computer32State& state, const SDL_FRect& area) {
+DebugLayout debugLayout32(const Computer32State& state, const SDL_FRect& area, bool withRegisters) {
     DebugLayout layout;
     const float gap = 6.0f;
     const float w = (area.w - 24.0f - static_cast<float>(kDebugButtonCount - 1) * gap) / static_cast<float>(kDebugButtonCount);
     for (int i = 0; i < kDebugButtonCount; ++i) layout.buttons[i] = {area.x + 12.0f + static_cast<float>(i) * (w + gap), area.y + 40.0f, w, 46.0f};
     layout.memory = {area.x + 8.0f, area.y + area.h - 8.0f - 96.0f, area.w - 16.0f, 96.0f};
-    layout.registers = {area.x + 8.0f, layout.memory.y - 8.0f - 150.0f, area.w - 16.0f, 150.0f};
+    const float registers = withRegisters ? 150.0f : 0.0f;  // left out where the view has them all
+    layout.registers = {area.x + 8.0f, layout.memory.y - (withRegisters ? 8.0f : 0.0f) - registers, area.w - 16.0f, registers};
     layout.program = {area.x + 8.0f, area.y + 96.0f, area.w - 16.0f, layout.registers.y - 8.0f - (area.y + 96.0f)};
     layout.rows = std::max(1, static_cast<int>((layout.program.h - 30.0f) / kDebugRow));
     if (!state.source.empty()) {
@@ -7761,8 +8100,8 @@ DebugLayout debugLayout32(const Computer32State& state, const SDL_FRect& area) {
 
 }  // namespace
 
-DebugHit debugger32At(const Computer32State& state, const SDL_FRect& area, float x, float y) {
-    const DebugLayout layout = debugLayout32(state, area);
+DebugHit debugger32At(const Computer32State& state, const SDL_FRect& area, float x, float y, bool withRegisters) {
+    const DebugLayout layout = debugLayout32(state, area, withRegisters);
     for (int i = 0; i < kDebugButtonCount; ++i) {
         if (inside(layout.buttons[i], x, y)) return {kDebugActions[i], 0};
     }
@@ -7778,7 +8117,7 @@ DebugHit debugger32At(const Computer32State& state, const SDL_FRect& area, float
 
 void drawDebugger32(SDL_Renderer* renderer, const Computer32State& state, const DebugView& view, const std::string& console, const SDL_FRect& area,
                     float mouseX, float mouseY) {
-    const DebugLayout layout = debugLayout32(state, area);
+    const DebugLayout layout = debugLayout32(state, area, view.registersInDebugger);
     const Color tone = instructionTone32(state.instruction);
     fillRect(renderer, area, kPanel);
     fillRect(renderer, {area.x + area.w - 1.0f, area.y, 1.0f, area.h}, kRule);
@@ -7804,7 +8143,7 @@ void drawDebugger32(SDL_Renderer* renderer, const Computer32State& state, const 
     const SDL_FRect program = layout.program;
     fillRound(renderer, program, 8, kPage);
     write(renderer, Face::Medium, 12.5f, program.x + 10.0f, program.y + 18.0f, "Programa", kTextDim);
-    write(renderer, Face::Regular, 12.0f, program.x + 76.0f, program.y + 18.0f, "número = endereço (0x0040....)", kTextDim);
+    write(renderer, Face::Regular, 12.0f, program.x + 76.0f, program.y + 18.0f, "número = endereço (0x0000....)", kTextDim);
     const SDL_Rect clip{static_cast<int>(program.x), static_cast<int>(program.y), static_cast<int>(program.w), static_cast<int>(program.h)};
     SDL_SetRenderClipRect(renderer, &clip);
     const std::vector<std::uint16_t> none;
@@ -7839,24 +8178,27 @@ void drawDebugger32(SDL_Renderer* renderer, const Computer32State& state, const 
     }
     SDL_SetRenderClipRect(renderer, nullptr);
 
-    // The registers a program uses most, and the PC; the Panel shows all 32.
+    // The registers a program uses most, and the PC; the Panel and the Memory tab show all 32, and this list
+    // is left out there.
     const SDL_FRect registers = layout.registers;
-    fillRound(renderer, registers, 8, kPage);
-    write(renderer, Face::Medium, 12.5f, registers.x + 10.0f, registers.y + 18.0f, "Registradores", kTextDim);
-    static constexpr unsigned kShown[] = {2, 4, 8, 9, 10, 11, 16, 17, 29, 31};
-    const float column = (registers.w - 20.0f) / 2.0f;
-    const auto cell = [&](float x, float y, const std::string& name, std::uint32_t value, bool changed) {
-        if (changed) fillRound(renderer, {x - 4.0f, y, column - 6.0f, kDebugRow}, 4, Color{92, 84, 30});
-        write(renderer, Face::Medium, 12, x, y + 13.0f, name, kText);
-        write(renderer, Face::Mono, 11.5f, x + 40.0f, y + 13.0f, hex32(value), value != 0 ? kKnobOn : kTextOff);
-    };
-    for (std::size_t i = 0; i < std::size(kShown); ++i) {
-        const unsigned r = kShown[i];
-        const float x = registers.x + 14.0f + static_cast<float>(i % 2) * column;
-        const float y = registers.y + 26.0f + static_cast<float>(i / 2) * kDebugRow;
-        cell(x, y, std::string(mips::registerName(r)), state.registers[r], view.hasBefore && view.before32[r] != state.registers[r]);
+    if (registers.h > 0.0f) {
+        fillRound(renderer, registers, 8, kPage);
+        write(renderer, Face::Medium, 12.5f, registers.x + 10.0f, registers.y + 18.0f, "Registradores", kTextDim);
+        static constexpr unsigned kShown[] = {2, 4, 8, 9, 10, 11, 16, 17, 29, 31};
+        const float column = (registers.w - 20.0f) / 2.0f;
+        const auto cell = [&](float x, float y, const std::string& name, std::uint32_t value, bool changed) {
+            if (changed) fillRound(renderer, {x - 4.0f, y, column - 6.0f, kDebugRow}, 4, Color{92, 84, 30});
+            write(renderer, Face::Medium, 12, x, y + 13.0f, name, kText);
+            write(renderer, Face::Mono, 11.5f, x + 40.0f, y + 13.0f, hex32(value), value != 0 ? kKnobOn : kTextOff);
+        };
+        for (std::size_t i = 0; i < std::size(kShown); ++i) {
+            const unsigned r = kShown[i];
+            const float x = registers.x + 14.0f + static_cast<float>(i % 2) * column;
+            const float y = registers.y + 26.0f + static_cast<float>(i / 2) * kDebugRow;
+            cell(x, y, std::string(mips::registerName(r)), state.registers[r], view.hasBefore && view.before32[r] != state.registers[r]);
+        }
+        cell(registers.x + 14.0f, registers.y + 26.0f + 5.0f * kDebugRow + 4.0f, "PC", state.pc, false);
     }
-    cell(registers.x + 14.0f, registers.y + 26.0f + 5.0f * kDebugRow + 4.0f, "PC", state.pc, false);
 
     const SDL_FRect bottom = layout.memory;
     fillRound(renderer, bottom, 8, kPage);
@@ -8115,6 +8457,16 @@ void drawInterface(SDL_Renderer* renderer, const Session& session, const Palette
             write(renderer, Face::Regular, kUiText, piece.rect.x + piece.rect.w + 4.0f, piece.rect.y + 20.0f, "›", kTextDim);
         }
         write(renderer, Face::Medium, kUiText, last.x + last.w + 18.0f, last.y + 20.0f, here, kText);
+        if (const char* chipText = chipAbout(here)) {
+            const float aboutWidth = std::min(720.0f, rightEdge - bar.x - 24.0f);
+            const std::vector<std::string> lines = wrapped(renderer, Face::Regular, 13.0f, std::string(i18n::tr(chipText)), aboutWidth - 24.0f);
+            const SDL_FRect box{bar.x, bar.y + bar.h + 6.0f, aboutWidth, 16.0f + 18.0f * static_cast<float>(lines.size())};
+            fillRound(renderer, box, 10, kPanel, 0.95f);
+            frameRound(renderer, box, 10, 1.0f, kBodyEdge);
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                write(renderer, Face::Regular, 13.0f, box.x + 12.0f, box.y + 21.0f + 18.0f * static_cast<float>(i), lines[i], kTextDim);
+            }
+        }
     }
     drawToolbar(renderer, session, width, rightEdge, text.mouseX, text.mouseY);
     if (text.lesson != nullptr && text.view == kViewBoard) {
@@ -8166,6 +8518,14 @@ void drawInterface(SDL_Renderer* renderer, const Session& session, const Palette
         labelText = count > 1 ? i18n::format("O rótulo {} aparece em {} lugares, em laranja: todos são o mesmo fio.", {focus->label, std::to_string(count)})
                               : i18n::format("O rótulo {} só aparece aqui. Outro rótulo com o mesmo nome seria o mesmo fio.", {focus->label});
         hint = labelText.c_str();
+    }
+
+    std::string nameText;
+    if (session.mode() == Mode::Idle && !text.hoverName.empty()) {
+        if (const char* meaning = nameMeaning(text.hoverName)) {
+            nameText = text.hoverName + ": " + std::string(i18n::tr(meaning));
+            hint = nameText.c_str();
+        }
     }
 
     char hoverText[96];
@@ -8740,10 +9100,20 @@ void drawBundle(SDL_Renderer* renderer, int width, int height, float mouseX, flo
     fillRound(renderer, back, 8, inside(back, mouseX, mouseY) ? kPanelHover : kPanelButton);
     const float backWidth = textWidth(renderer, Face::Medium, kUiText, "Voltar à placa");
     write(renderer, Face::Medium, kUiText, back.x + (back.w - backWidth) / 2.0f, back.y + 22.0f, "Voltar à placa", kText);
-    write(renderer, Face::Regular, 14.0f, 18.0f, 92.0f,
-          splitter ? "Não há portas aqui dentro, só fios: o barramento que entra se abre em pedaços, e cada bit segue reto até o seu lugar."
-                   : "Não há portas aqui dentro, só fios: os pedaços que entram se juntam em um barramento, e cada bit segue reto até o seu lugar.",
-          kTextDim);
+    // Why there's nothing to see but wires, and, from the board around it, what those wires are.
+    const char* why = splitter ? "Um Separador não faz conta nenhuma, por isso não tem portas lógicas: ele só abre o barramento em "
+                                 "pedaços, como quem descasca um cabo e separa os fios de dentro. Cada bit sai igual ao que entrou."
+                               : "Um Juntador não faz conta nenhuma, por isso não tem portas lógicas: ele só junta fios soltos em um "
+                                 "barramento, como quem enfeixa fios em um cabo. Cada bit chega igual ao que saiu.";
+    float textY = 92.0f;
+    for (const std::string& line : wrapped(renderer, Face::Regular, 14.0f, why, w - 36.0f)) {
+        write(renderer, Face::Regular, 14.0f, 18.0f, textY, line, kTextDim);
+        textY += 20.0f;
+    }
+    for (const std::string& line : wrapped(renderer, Face::Medium, 14.0f, view.about, w - 36.0f)) {
+        write(renderer, Face::Medium, 14.0f, 18.0f, textY + 4.0f, line, kText);
+        textY += 20.0f;
+    }
 
     unsigned total = 0;
     std::vector<unsigned> widths;
@@ -8756,7 +9126,7 @@ void drawBundle(SDL_Renderer* renderer, int width, int height, float mouseX, flo
 
     // Every bit has a row of its own, the same on both sides, with a little gap between the pieces: each wire is
     // a straight line, and the bits of a piece sit together.
-    const float top = 150.0f;
+    const float top = std::max(150.0f, textY + 42.0f);
     const float bottom = h - 62.0f;
     constexpr float kGap = 0.8f;
     const float units = static_cast<float>(total) + kGap * static_cast<float>(part.inputs - 1);
@@ -8772,7 +9142,9 @@ void drawBundle(SDL_Renderer* renderer, int width, int height, float mouseX, flo
     const SDL_FRect bar{busX - 20.0f, top - 6.0f, 40.0f, lastY - top + pitch / 2.0f + 12.0f};
     fillRound(renderer, bar, 10, mixed(kPanel, kBusOn, bus != 0 ? 0.35f : 0.15f));
     frameRound(renderer, bar, 10, 1.4f, kBusOn);
-    write(renderer, Face::Medium, 14.0f, bar.x - 20.0f, top - 22.0f, i18n::format(splitter ? "Entra: {} bits" : "Sai: {} bits", {std::to_string(total)}), kBusOn);
+    std::string busTitle = i18n::format(splitter ? "Entra: {} bits" : "Sai: {} bits", {std::to_string(total)});
+    if (!view.busLink.empty()) busTitle += i18n::format(splitter ? ", vindos de {}" : ", indo para {}", {view.busLink});
+    write(renderer, Face::Medium, 14.0f, bar.x - 20.0f, top - 22.0f, fitted(renderer, Face::Medium, 14.0f, busTitle, piecesX - bar.x - 10.0f), kBusOn);
     char value[64];
     std::snprintf(value, sizeof value, "= %llu  (0x%llX)", static_cast<unsigned long long>(bus), static_cast<unsigned long long>(bus));
     write(renderer, Face::Medium, 14.0f, bar.x - 20.0f, bar.y + bar.h + 22.0f, value, kText);
@@ -8810,7 +9182,8 @@ void drawBundle(SDL_Renderer* renderer, int width, int height, float mouseX, flo
         // The piece's name, and its value in decimal and in binary.
         std::string binary;
         for (unsigned k = widths[b]; k-- > 0;) binary += ((piece >> k) & 1u) != 0 ? '1' : '0';
-        const std::string name = i18n::format(splitter ? "saída {}" : "entrada {}", {std::to_string(b + 1)});
+        std::string name = i18n::format(splitter ? "saída {}" : "entrada {}", {std::to_string(b + 1)});
+        if (b < view.links.size() && !view.links[b].empty()) name += i18n::format(splitter ? ": vai para {}" : ": vem de {}", {view.links[b]});
         const std::string number = i18n::format("= {} ({} em binário)", {std::to_string(piece), binary});
         const float tx = splitter ? box.x + box.w + 14.0f : box.x - 14.0f - std::max(textWidth(renderer, Face::Medium, 13.0f, name), textWidth(renderer, Face::Regular, 12.5f, number));
         if (box.h >= 30.0f) {

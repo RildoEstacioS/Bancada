@@ -852,9 +852,12 @@ public:
             debug.before = registersBefore_;
             debug.memoryBefore = memoryBefore_;
             debug.ramBefore16 = ram16Before_;
+            debug.outputBefore16 = output16Before_;
             debug.steps = &steps16_;
             debug.memoryRow = memoryPanelRow_;
             debug.hasBefore = hasBefore_;
+            debug.glow = writeGlow();
+            debug.registersInDebugger = debuggerRegisters();
             if (view_ == app::kViewMemory) fillMemoryView(&*computer, nullptr);
             debug.running = session_.running();
             text.debug = &debug;
@@ -866,10 +869,13 @@ public:
             debug.steps = &steps32_;
             debug.memoryRow = memoryPanelRow_;
             debug.hasBefore = hasBefore_;
+            debug.glow = writeGlow();
+            debug.registersInDebugger = debuggerRegisters();
             if (view_ == app::kViewMemory) fillMemoryView(nullptr, &*computer32);
             debug.running = session_.running();
             text.debug = &debug;
         }
+        memoryView_.glow = writeGlow();
         text.memory = view_ == app::kViewMemory && (computer || computer32) ? &memoryView_ : nullptr;
         reading_.clear();
         if (session_.mode() == editor::Mode::Idle && view_ == app::kViewBoard && !modal() && overBoard(mouseX_, mouseY_)) {
@@ -880,6 +886,7 @@ public:
             }
         }
         text.reading = reading_.c_str();
+        text.hoverName = session_.hoverName();
         app::LessonStrip strip;
         app::QuizView quiz;
         if (lesson_ >= 0) {
@@ -923,9 +930,134 @@ public:
                 bundle_ = 0;
             } else {
                 for (unsigned pin = 0; pin <= view.part->inputs; ++pin) view.values.push_back(session_.circuit().pinValue(bundle_, pin));
+                describeBundle(*view.part, view);
                 app::drawBundle(renderer_, width_, height_, mouseX_, mouseY_, view);
             }
         }
+    }
+
+    // Where a wire goes, as the player knows the other end: a label's or an input's name, a part and its pin,
+    // or, through another splitter or joiner, the bus and which of its bits.
+    struct PinLink {
+        std::string name;
+        int first = -1;  // the bits of that bus, when the other end is a piece of one
+        int count = 0;
+    };
+
+    // Where a piece sits in its bundle's bus: its first bit and how many. A splitter's bus is pin 0 and its pieces
+    // the pins after it; a joiner's pieces come first and its bus last.
+    static std::pair<unsigned, unsigned> pieceBits(const editor::Part& bundle, unsigned pin) {
+        const bool splitter = bundle.kind == editor::PartKind::Splitter;
+        const unsigned piece = splitter ? pin - 1 : pin;
+        unsigned first = 0;
+        for (unsigned b = 0; b < piece; ++b) first += editor::pinBits(bundle, splitter ? 1 + b : b);
+        return {first, editor::pinBits(bundle, pin)};
+    }
+
+    static std::string bitsText(int first, int count) {
+        return count == 1 ? i18n::format("bit {}", {std::to_string(first)})
+                          : i18n::format("bits {} a {}", {std::to_string(first), std::to_string(first + count - 1)});
+    }
+
+    static std::string linkText(const PinLink& link) {
+        return link.first < 0 ? link.name : link.name + ", " + bitsText(link.first, link.count);
+    }
+
+    // The part at the other end of a wire, by the name the player sees.
+    std::vector<PinLink> pinLinks(editor::PartId id, unsigned pin, int depth = 0) const {
+        const editor::Board& board = session_.board();
+        using T = editor::Terminal;
+        std::vector<T> todo{T{T::Kind::Pin, id, static_cast<std::uint8_t>(pin)}};
+        std::vector<T> seen;
+        std::vector<PinLink> out;
+        while (!todo.empty()) {
+            const T at = todo.back();
+            todo.pop_back();
+            if (std::find(seen.begin(), seen.end(), at) != seen.end()) continue;
+            seen.push_back(at);
+            if (at.kind == T::Kind::Pin && !(at.id == id && at.pin == pin)) {
+                if (const editor::Part* other = board.part(at.id)) {
+                    const PinLink link = describePin(*other, at.pin, depth);
+                    if (!link.name.empty() && std::none_of(out.begin(), out.end(), [&](const PinLink& l) { return linkText(l) == linkText(link); })) {
+                        out.push_back(link);
+                    }
+                }
+                continue;  // a part's pin: the wire ends there
+            }
+            for (const editor::Wire& wire : board.wires()) {
+                if (wire.from == at) todo.push_back(wire.to);
+                if (wire.to == at) todo.push_back(wire.from);
+            }
+        }
+        return out;
+    }
+
+    PinLink describePin(const editor::Part& part, unsigned pin, int depth) const {
+        using K = editor::PartKind;
+        if (part.kind == K::Splitter || part.kind == K::Joiner) {
+            const bool splitter = part.kind == K::Splitter;
+            const bool busPin = splitter ? pin == 0 : pin == part.inputs;
+            const std::string kind(i18n::tr(splitter ? "Separador" : "Juntador"));
+            if (busPin || depth >= 2) return {kind};
+            // A piece of another bundle: the bus that bundle feeds, or is fed by, and which of its bits this is.
+            const std::vector<PinLink> bus = pinLinks(part.id, splitter ? 0u : part.inputs, depth + 1);
+            const auto [first, count] = pieceBits(part, pin);
+            if (bus.size() != 1 || bus[0].first >= 0) return {kind, static_cast<int>(first), static_cast<int>(count)};
+            return {bus[0].name, static_cast<int>(first), static_cast<int>(count)};
+        }
+        if (part.kind == K::Tunnel || !part.label.empty()) return {part.label};
+        std::string name = part.kind == K::Chip && part.interface != nullptr ? part.interface->name : std::string(i18n::tr(editor::partName(part)));
+        const std::string pinText(editor::pinName(part, pin));
+        if (!pinText.empty()) name += " " + pinText;
+        return {name};
+    }
+
+    // What a splitter or joiner seen from inside says about its wires: each piece's other end, the bus's, and
+    // the pieces grouped by where they go.
+    void describeBundle(const editor::Part& part, app::BundleView& view) const {
+        const bool splitter = part.kind == editor::PartKind::Splitter;
+        std::vector<std::string> names;
+        for (const PinLink& link : pinLinks(part.id, splitter ? 0u : part.inputs)) names.push_back(linkText(link));
+        for (std::size_t i = 0; i < names.size(); ++i) view.busLink += (i == 0 ? "" : ", ") + names[i];
+        struct Run {
+            std::string name;
+            unsigned first, last;    // bits of this bundle's bus
+            int otherFirst = -1;     // and of the bus at the other end
+            int otherLast = -1;
+        };
+        std::vector<Run> runs;
+        for (unsigned b = 0; b < part.inputs; ++b) {
+            const unsigned pin = splitter ? 1 + b : b;
+            const auto [first, count] = pieceBits(part, pin);
+            const std::vector<PinLink> links = pinLinks(part.id, pin);
+            std::string text;
+            for (std::size_t i = 0; i < links.size(); ++i) text += (i == 0 ? "" : ", ") + linkText(links[i]);
+            view.links.push_back(text);
+            if (links.size() != 1) continue;
+            const PinLink& link = links[0];
+            Run* last = runs.empty() ? nullptr : &runs.back();
+            const bool follows = last != nullptr && last->name == link.name && last->last + 1 == first &&
+                                 (link.first < 0 || last->otherLast + 1 == link.first);
+            if (follows) {
+                last->last = first + count - 1;
+                if (link.first >= 0) last->otherLast = link.first + link.count - 1;
+            } else {
+                runs.push_back({link.name, first, first + count - 1, link.first, link.first < 0 ? -1 : link.first + link.count - 1});
+            }
+        }
+        std::vector<std::string> parts;
+        for (const Run& run : runs) {
+            std::string where = run.name;
+            if (run.otherFirst >= 0) where += " (" + bitsText(run.otherFirst, run.otherLast - run.otherFirst + 1) + ")";
+            const bool one = run.first == run.last;
+            const std::string a = std::to_string(run.first), b = std::to_string(run.last);
+            parts.push_back(splitter ? (one ? i18n::format("o bit {} vai para {}", {a, where}) : i18n::format("os bits {} a {} vão para {}", {a, b, where}))
+                                     : (one ? i18n::format("o bit {} vem de {}", {a, where}) : i18n::format("os bits {} a {} vêm de {}", {a, b, where})));
+        }
+        if (parts.empty()) return;
+        std::string list;
+        for (std::size_t i = 0; i < parts.size(); ++i) list += (i == 0 ? "" : "; ") + parts[i];
+        view.about = i18n::format("Neste circuito, {}.", {list});
     }
 
     // "Por dentro": the computer drawn whole. Its plan is made the first time, and kept.
@@ -1210,18 +1342,22 @@ public:
     // running computer at a breakpoint. Running on from one first leaves it, so it doesn't stop at once.
     void followComputer(const editor::ComputerState& computer) {
         if (computer.pc != debugPc_) {
-            if (debugPc_ != UINT32_MAX) {
+            const bool stepped = debugPc_ != UINT32_MAX;
+            if (stepped) {
                 steps16_.push_back(describeStep16(computer));
                 if (steps16_.size() > 60) steps16_.erase(steps16_.begin());
                 registersBefore_ = registersNow_;
                 memoryBefore_ = memoryNow_;
                 hasBefore_ = true;
+                stepAt_ = SDL_GetTicks();
             }
             debugPc_ = computer.pc;
             registersNow_ = computer.registers;
             memoryNow_ = computer.memory;
             ram16Before_ = ram16Now_;
             ram16Now_ = computer.ramWords;
+            if (stepped) scrollToWritten(ram16Before_, ram16Now_, 0);
+            output16Before_ = output16Now_;
             output16Now_ = computer.output;
             lastText16_ = assembly::disassemble(computer.instruction, computer.pc);
             if (computer.pc != leavingBreakpoint_) leavingBreakpoint_ = UINT32_MAX;
@@ -1277,7 +1413,7 @@ public:
             const std::uint32_t stackWord = (now.registers[mips::kSp] >> 2) % words;
             for (std::uint32_t w = 0; w < words; ++w) {
                 if (memory32Now_[w] == now.memory[w]) continue;
-                std::string where = hex(mips::kDataBase + 4u * w);
+                std::string where = hex(4u * w);  // every RAM word sits at 4 times its place
                 for (const auto& [name, at] : now.dataLabels) {
                     if (at == w) where = name;
                 }
@@ -1304,27 +1440,43 @@ public:
         v.jumps.clear();
         v.hex = memoryHex_;
         if (computer32 != nullptr) {
-            v.words.assign(computer32->memory.begin(), computer32->memory.end());
-            v.before = hasBefore_ ? memory32Before_ : std::vector<std::uint32_t>{};
-            v.bits = 32;
-            v.base = mips::kDataBase;
-            v.step = 4;
-            v.accessed = computer32->accessed;
-            v.note = "Uma linha por palavra. Cada palavra tem 4 bytes, e os endereços contam bytes: por isso sobem de 4 em 4, a partir do .data "
-                     "(0x10010000). A RAM usa os bits 11 a 2 do endereço, então o $gp (0x10008000) cai na primeira palavra, e o $sp na última.";
-            const auto words = static_cast<std::uint32_t>(v.words.size());
-            if (words == 0) return;
-            for (const auto& [name, word] : computer32->dataLabels) v.marks.push_back({word, name, false});
-            // $gp first, then $sp, then any register holding an address near .data; $at is the assembler's own.
-            static constexpr unsigned kOrder[] = {28, 29, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 31};
-            for (const unsigned r : kOrder) {
-                const std::uint32_t value = computer32->registers[r];
-                if (r != mips::kSp && (value >> 28) != 1u) continue;
-                v.marks.push_back({(value >> 2) % words, std::string(mips::registerName(r)), true});
+            // The whole memory from address 0: the instructions, in the ROM, then the RAM, with $gp's area, the .data
+            // and the stack at the top. Every word sits at 4 times its place: the number the registers hold.
+            const bool full = computer32->memory.size() == mips::kRamWords;
+            v.words.assign(mips::kRamWords, 0);
+            for (std::size_t i = 0; i < mips::kRomWords && i < computer32->program.size(); ++i) v.words[i] = computer32->program[i];
+            if (full) std::copy(computer32->memory.begin() + mips::kRomWords, computer32->memory.end(), v.words.begin() + mips::kRomWords);
+            v.before.clear();
+            if (full && hasBefore_ && memory32Before_.size() == mips::kRamWords) {
+                v.before = v.words;
+                std::copy(memory32Before_.begin() + mips::kRomWords, memory32Before_.end(), v.before.begin() + mips::kRomWords);
             }
-            v.jumps.push_back({".data e $gp", static_cast<int>((computer32->registers[28] >> 2) % words)});
-            v.jumps.push_back({"Pilha ($sp)", static_cast<int>((computer32->registers[mips::kSp] >> 2) % words)});
-            v.jumps.push_back({"lw / sw", computer32->accessed});
+            v.bits = 32;
+            v.base = 0;
+            v.step = 4;
+            v.accessed = full ? computer32->accessed : -1;
+            v.note = "De 0x00000000 a 0x00000FFC, as instruções (ROM); o resto é a RAM: o $gp em 0x00001800, o .data a partir de "
+                     "0x00002000 e a pilha descendo de 0x00003FFC. Os endereços contam bytes: sobem de 4 em 4.";
+            // On the ROM's words, the PC and the instruction; on the RAM's, the .data labels and the registers
+            // holding an address there.
+            v.marks.push_back({computer32->index, "PC", true});
+            for (std::size_t i = 0; i < computer32->program.size() && i < mips::kRomWords; ++i) {
+                if (computer32->program[i] == 0) continue;
+                v.marks.push_back({static_cast<std::uint32_t>(i), mips::disassemble(computer32->program[i], static_cast<std::uint32_t>(4 * i)), false});
+            }
+            for (const auto& [name, word] : computer32->dataLabels) v.marks.push_back({word, name, false});
+            static constexpr unsigned kOrder[] = {28, 29, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 31};
+            for (const unsigned r : kOrder) {  // $gp first, then $sp; $at is the assembler's own
+                const std::uint32_t value = computer32->registers[r];
+                if (value < 0x1000u || value >= 4u * mips::kRamWords) continue;  // an address in the RAM, or not an address
+                v.marks.push_back({value >> 2, std::string(mips::registerName(r)), true});
+            }
+            v.jumps.push_back({"Instruções (PC)", static_cast<int>(computer32->index)});
+            v.jumps.push_back({"$gp", static_cast<int>(mips::kGlobalPointer >> 2)});
+            v.jumps.push_back({".data", static_cast<int>(mips::kDataWord)});
+            v.jumps.push_back({"Pilha ($sp)", static_cast<int>((computer32->registers[mips::kSp] >> 2) % mips::kRamWords)});
+            v.jumps.push_back({"lw / sw", v.accessed});
+            // Beside the memory, every register and the PC, as MARS keeps them in sight.
             for (unsigned r = 0; r < 32; ++r) {
                 const std::uint32_t value = computer32->registers[r];
                 v.registers.push_back({std::string(mips::registerName(r)), value, hasBefore_ && registers32Before_[r] != value});
@@ -1353,19 +1505,53 @@ public:
         v.firstRow = memoryRow_;
     }
 
+    // The debugger lists the registers itself only where the view beside it doesn't show them all.
+    bool debuggerRegisters() const { return view_ != app::kViewPanel && view_ != app::kViewMemory; }
+
+    // How bright the mark on what the last instruction wrote is: 1 the moment it ran, fading out in under a second.
+    float writeGlow() const {
+        if (!hasBefore_) return 0.0f;
+        const float since = static_cast<float>(SDL_GetTicks() - stepAt_);
+        return std::clamp(1.0f - since / 900.0f, 0.0f, 1.0f);
+    }
+
+    // After an instruction wrote a word of the RAM, the memory lists bring it into sight if it isn't: the panel's,
+    // which starts at the word panelStart, and the memory tab's, which has a row for every word.
+    template <typename Word>
+    void scrollToWritten(const std::vector<Word>& before, const std::vector<Word>& now, std::size_t panelStart) {
+        if (before.size() != now.size()) return;
+        for (std::size_t w = 0; w < now.size(); ++w) {
+            if (before[w] == now[w]) continue;
+            if (w >= panelStart) {
+                const int row = static_cast<int>(w - panelStart);
+                const int rows = app::panelMemoryRows(viewArea());
+                if (row < memoryPanelRow_ || row >= memoryPanelRow_ + rows) memoryPanelRow_ = std::max(0, row - 2);
+            }
+            if (view_ == app::kViewMemory) {
+                const int rows = app::memoryVisibleRows(renderer_, memoryView_, viewArea());
+                const int row = static_cast<int>(w);
+                if (row < memoryRow_ || row >= memoryRow_ + rows) memoryRow_ = std::max(0, row - 2);
+            }
+            return;
+        }
+    }
+
     // The same for the 32-bit computer. Its breakpoints are words of the ROM, as the debugger lists them.
     void followComputer32(const editor::Computer32State& computer) {
         if (computer.pc != debugPc_) {
-            if (debugPc_ != UINT32_MAX) {
+            const bool stepped = debugPc_ != UINT32_MAX;
+            if (stepped) {
                 steps32_.push_back(describeStep32(computer));
                 if (steps32_.size() > 60) steps32_.erase(steps32_.begin());
                 registers32Before_ = registers32Now_;
                 memory32Before_ = memory32Now_;
                 hasBefore_ = true;
+                stepAt_ = SDL_GetTicks();
             }
             debugPc_ = computer.pc;
             registers32Now_ = computer.registers;
             memory32Now_ = computer.memory;
+            if (stepped) scrollToWritten(memory32Before_, memory32Now_, mips::kDataWord);
             lastText32_ = computer.text;
             consoleMark32_ = console_.size();
             if (computer.index != leavingBreakpoint_) leavingBreakpoint_ = UINT32_MAX;
@@ -1679,6 +1865,19 @@ public:
         const auto isComputer = [](const io::Project& project) {
             return std::any_of(project.chips.begin(), project.chips.end(), [](const editor::ChipData& chip) { return chip.name == editor::kCpu32Name; });
         };
+        // A computer saved before the memory started at 0 is built again around the program the player wrote.
+        std::string earlier;
+        if (source == nullptr && saved.project && isComputer(*saved.project)) {
+            for (const editor::Part& part : saved.project->board.parts()) {
+                if (part.kind == editor::PartKind::Box && part.box == editor::boxFromKey("ram") && part.address != editor::kMemory32RamAddressBits) {
+                    for (const editor::Part& rom : saved.project->board.parts()) {
+                        if (rom.kind == editor::PartKind::Box && rom.box == editor::boxFromKey("rom")) earlier = rom.source;
+                    }
+                    if (earlier.empty()) earlier = " ";
+                }
+            }
+        }
+        if (!earlier.empty()) source = earlier.c_str();
         if (source == nullptr && saved.project && isComputer(*saved.project)) {
             saved.project->hasUnsavedChanges = false;
             applyProject(std::move(*saved.project), std::nullopt);
@@ -2235,9 +2434,9 @@ private:
                 code.problems.push_back({0, i18n::format("O programa tem {} palavras, e esta ROM guarda {}.",
                                                          {std::to_string(code.words32.size()), std::to_string(code.capacity)})});
             }
-            if (code.problems.empty() && code.data32.size() > mips::kMemoryWords) {
+            if (code.problems.empty() && code.data32.size() > mips::kDataWords) {
                 code.problems.push_back({0, i18n::format("O .data tem {} palavras, e a RAM guarda {}.",
-                                                         {std::to_string(code.data32.size()), std::to_string(mips::kMemoryWords)})});
+                                                         {std::to_string(code.data32.size()), std::to_string(mips::kDataWords)})});
             }
             return;
         }
@@ -2276,7 +2475,7 @@ private:
         if (code.mips) {
             const std::optional<editor::Computer32State> computer = editor::readComputer32(session_.board(), session_.circuit(), session_.chipBoards());
             const std::vector<std::uint64_t> words(code.words32.begin(), code.words32.end());
-            const std::vector<std::uint64_t> data(code.data32.begin(), code.data32.end());
+            const std::vector<std::uint64_t> data = mips::ramImage(code.data32);
             session_.setMemories(code.rom, words, code.text.text(), computer ? computer->ram : 0, data);
             console_.clear();
             code.original = code.text.text();
@@ -2839,10 +3038,10 @@ private:
             if (button == SDL_BUTTON_LEFT) {
                 if (const std::optional<editor::ComputerState> computer =
                         editor::readComputer(session_.board(), session_.circuit(), session_.chipBoards())) {
-                    pressDebugger(app::debuggerAt(*computer, debuggerArea(), x, y));
+                    pressDebugger(app::debuggerAt(*computer, debuggerArea(), x, y, debuggerRegisters()));
                 } else if (const std::optional<editor::Computer32State> computer32 =
                                editor::readComputer32(session_.board(), session_.circuit(), session_.chipBoards())) {
-                    pressDebugger(app::debugger32At(*computer32, debuggerArea(), x, y));
+                    pressDebugger(app::debugger32At(*computer32, debuggerArea(), x, y, debuggerRegisters()));
                 }
             }
             return;
@@ -3392,6 +3591,7 @@ private:
     std::vector<std::uint16_t> memoryNow_;
     std::vector<std::uint16_t> memoryBefore_;
     bool hasBefore_ = false;
+    Uint64 stepAt_ = 0;  // when the last instruction ran
     Uint64 xrayStart_ = 0;  // when the step began
     bool xrayPinned_ = false;  // a step the player chose: it stays until the next instruction
     bool computerHere_ = false;  // a computer on the board, as of the last frame
@@ -3410,6 +3610,7 @@ private:
     std::vector<app::Step32> steps16_;        // and the 16-bit one's
     std::string lastText16_;                  // the instruction the 16-bit computer was on
     std::uint16_t output16Now_ = 0;
+    std::uint16_t output16Before_ = 0;  // the output before the last instruction
     std::string lastText32_;                  // the instruction the 32-bit computer was on
     std::size_t consoleMark32_ = 0;           // how much of the console it had printed then
     int memoryPanelRow_ = 0;                  // the panel's memory list, scrolled
@@ -4106,16 +4307,19 @@ int main(int argc, char** argv) {
         }
         s.moveScreen(700, 400);
     }
-    // feixe32:K: the 32-bit computer's Palavra chip, its splitter (K 0) or its joiner (K 1) seen from the inside.
+    // feixe32:K: the 32-bit computer's Palavra chip, its splitter (K 0) or its joiner (K 1) seen from the inside, or (K 2) its board.
     if (script != nullptr && std::strncmp(script, "feixe32:", 8) == 0) {
+        Script s(app, window);
         app.openProgram32();
         app.draw("");
+        s.key(SDLK_ESCAPE);  // the code editor closed, back on the board
         for (const editor::CircuitEntry& circuit : app.session().circuits()) {
             if (circuit.name == "Palavra") app.session().openCircuit(circuit.id);
         }
-        const editor::PartKind kind = std::atoi(script + 8) == 1 ? editor::PartKind::Joiner : editor::PartKind::Splitter;
+        const int which = std::atoi(script + 8);  // 0 its splitter, 1 its joiner, 2 the chip's own board
+        const editor::PartKind kind = which == 1 ? editor::PartKind::Joiner : editor::PartKind::Splitter;
         for (const editor::Part& part : app.session().board().parts()) {
-            if (part.kind == kind) {
+            if (which != 2 && part.kind == kind) {
                 app.lookInside(part.id);
                 break;
             }

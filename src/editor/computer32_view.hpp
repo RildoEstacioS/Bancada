@@ -26,12 +26,13 @@ struct Computer32State {
     std::array<std::uint32_t, 32> registers{};
     std::string source;
     std::vector<int> lineOfWord;  // for each ROM word, its line in the source, counted from 1
-    std::vector<std::uint32_t> data;   // the first words from 0x10010000
+    std::vector<std::uint32_t> program;  // the ROM's words, the instructions from 0x00000000
+    std::vector<std::uint32_t> data;     // the first words from 0x00002000
     std::vector<std::uint32_t> stack;  // the words from $sp up
     std::uint32_t switches = 0;
     std::uint32_t memoryAtAddress = 0;  // the RAM word a lw or sw about to run uses, as it is now
     int accessed = -1;                  // which word of the RAM that is, or -1 when the instruction isn't a lw or sw
-    std::vector<std::uint32_t> memory;  // every word of the RAM, by its place: an address's bits 11 to 2
+    std::vector<std::uint32_t> memory;  // every word of the RAM, by its place: an address's bits 13 to 2
     std::vector<std::pair<std::string, std::uint32_t>> dataLabels;  // the .data labels, each with the RAM word it names
 };
 

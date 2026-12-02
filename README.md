@@ -28,6 +28,8 @@ O `chmod` só é preciso na primeira vez, porque o GitHub não guarda a permiss�
 
 Para levar o jogo num pendrive com os seus circuitos, crie uma pasta `dados` ao lado do executável: tudo o que o jogo salvar fica nela.
 
+**Versões:** esta é a **v2**, no ramo [`v2`](https://github.com/RildoEstacioS/Bancada/tree/v2). A versão anterior continua guardada na tag [`v1`](https://github.com/RildoEstacioS/Bancada/tree/v1), com os executáveis dela na pasta `jogar`.
+
 ## O que tem no jogo
 
 ### Um curso inteiro, do LED ao sistema operacional
@@ -81,7 +83,8 @@ Os exemplos são só para ver: as chaves e botões funcionam, mas o circuito nã
 
 Uma CPU feita só de peças do editor: contador de programa, ROM, decodificador, banco de 8 registradores, ULA, RAM e controle. Tem assembler próprio, com 16 instruções de 16 bits cada.
 
-- **Painel**: o caminho de dados desenhado com os valores de cada fio, ao lado de um depurador com o programa, pontos de parada, registradores e memória. Embaixo, o **passo a passo** do que cada instrução fez e a **memória** que o programa usa, com o que mudou.
+- **Painel**: o caminho de dados desenhado com os valores de cada fio, ao lado de um depurador com o programa e os pontos de parada. À direita, os **registradores** sempre à vista (R0 a R7, o PC e a saída) e uma caixa que diz **o que a última instrução gravou**, com o valor de antes. Embaixo, o **passo a passo** do que cada instrução fez e a **memória** que o programa usa.
+- **Cada gravação aparece**: o registrador ou a palavra da memória que a instrução gravou acende na hora e fica marcado em âmbar até a próxima; a lista da memória rola sozinha até ela. Antes de rodar, o diagrama já mostra o que a instrução vai gravar ("escreve 19 em R2", "grava 5 em 0x0003").
 - **Raio-X**: a instrução atual passando pelas seis etapas (busca, decodifica, executa, memória, escreve e próximo PC), cada campo dos 16 bits na sua cor, com o texto do que acontece em cada etapa.
 
 | | |
@@ -92,9 +95,9 @@ Uma CPU feita só de peças do editor: contador de programa, ROM, decodificador,
 
 Um MIPS de 32 bits com os formatos R, I e J, 32 registradores (`$t0`, `$s0`, `$sp`...), `.data` e `.word`, pseudoinstruções como `li` e `la`, `jal` e `jr`, e `syscall` para mostrar números e letras.
 
-- **Painel**: como no computador de 16 bits, a arquitetura inteira com o valor de cada fio. Embaixo, uma **Memória** que rola e cresce conforme o programa usa, mostrando onde apontam `$gp` e `$sp` e o que mudou.
+- **Painel**: como no computador de 16 bits, a arquitetura inteira com o valor de cada fio, os **32 registradores e o PC** sempre à vista numa coluna à direita (como no MARS e no Ripes) e a caixa **o que a última instrução gravou**. Embaixo, uma **Memória** que rola e cresce conforme o programa usa, mostrando onde apontam `$gp` e `$sp`. Cada gravação acende na hora e fica marcada até a próxima instrução, e o diagrama mostra antes o que vai ser gravado ("escreve 1 em $t0", "grava 1 em 0x00002000").
 - **Passo a passo**: o que cada instrução fez, em português ("`$t1` passou de 0 para 5", "gravou 1 em contador (era 0)").
-- **Aba Memória**: uma palavra por linha, com o endereço, o valor em hexadecimal e em decimal, quem aponta para ela e a última mudança; ao lado, os 32 registradores e o PC, com o que a última instrução mudou em destaque. O computador de 16 bits tem a mesma aba, com R0 a R7, o PC e a saída.
+- **Aba Memória**: a memória inteira desde o endereço 0, primeiro as instruções (na ROM) e depois a RAM, uma palavra por linha, com o endereço, o valor em hexadecimal e em decimal, quem aponta para ela e a última mudança; ao lado, os 32 registradores e o PC, com o que a última instrução mudou em destaque. O computador de 16 bits tem a mesma aba, com R0 a R7, o PC e a saída.
 
 | | |
 |---|---|
@@ -124,7 +127,7 @@ Os textos, circuitos e exercícios da Bancada são próprios. Para escrevê-los 
 
 - **William Stallings, *Arquitetura e Organização de Computadores*** (Pearson). A referência principal: os conceitos das aulas foram conferidos contra o livro e adaptados a partir dele, da representação dos dados e da aritmética do computador até a memória, o conjunto de instruções e a estrutura da CPU.
 - **David A. Patterson e John L. Hennessy, *Organização e Projeto de Computadores: a interface hardware/software*** (Elsevier). Base do computador de 32 bits: a arquitetura MIPS, os formatos R, I e J, o cartão de referência das instruções (o "green sheet") e o caminho de dados.
-- **James R. Larus, *Assemblers, Linkers, and the SPIM Simulator*** (apêndice do livro de Patterson e Hennessy) e a documentação do simulador SPIM. Base das chamadas de sistema (`syscall`), das diretivas `.data`, `.text` e `.word` e do mapa de memória do MIPS (`$gp` em `0x10008000`, `.data` em `0x10010000`, `$sp` em `0x7FFFEFFC`).
+- **James R. Larus, *Assemblers, Linkers, and the SPIM Simulator*** (apêndice do livro de Patterson e Hennessy) e a documentação do simulador SPIM. Base das chamadas de sistema (`syscall`), das diretivas `.data`, `.text` e `.word` e do mapa de memória do MIPS. O computador do jogo usa a configuração compacta do MARS ("Compact, Text at Address 0"): instruções a partir de `0x00000000`, `$gp` em `0x00001800`, `.data` a partir de `0x00002000` e `$sp` em `0x00003FFC`.
 - **Noam Nisan e Shimon Schocken, *The Elements of Computing Systems*** (MIT Press, o curso Nand2Tetris). A ideia de construir o computador inteiro a partir da porta NAND, que é a única porta primitiva do simulador.
 - **Charles Petzold, *Code: The Hidden Language of Computer Hardware and Software*** (Microsoft Press). A sequência que vai do circuito elétrico com chaves até o computador.
 - **David Money Harris e Sarah L. Harris, *Digital Design and Computer Architecture*** (Morgan Kaufmann). Consultado para a ordem dos assuntos de lógica digital e arquitetura.
