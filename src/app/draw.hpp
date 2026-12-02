@@ -178,6 +178,10 @@ std::vector<PanelControl> panelControls(const editor::Session& session, float pa
 PanelButton rightPanelAt(const editor::Session& session, float x, float y, int width);
 SDL_FRect panelButtonRect(const editor::Session& session, PanelButton button, float panelLeft);
 int truthRowsVisible(const editor::Session& session, int height);
+// What a short name on a circuit means (We, Ce, Op0, Clk...), or nullptr when it isn't one of them.
+const char* nameMeaning(std::string_view name);
+// What one of the computers' chips is, by its name, or nullptr.
+const char* chipAbout(std::string_view name);
 
 struct LessonStrip;
 struct ExampleStrip;
@@ -194,6 +198,7 @@ struct XrayZoom {
 };
 
 struct InterfaceText {
+    std::string hoverName;      // the pin or named part under the mouse, explained in the bottom bar when it can be
     bool programShown = false;  // the program editor is the view now
     const char* dataNote = "";
     const char* profile = "";
@@ -268,9 +273,12 @@ struct DebugView {
     const std::vector<Step32>* steps = nullptr;               // what the instructions run so far did, on either computer
     int memoryRow = 0;                                        // the panel's memory list, scrolled
     std::vector<std::uint16_t> ramBefore16;                   // the 16-bit computer's whole RAM before the last instruction
+    std::uint16_t outputBefore16 = 0;                         // and its output
     std::vector<std::uint16_t> memoryBefore;
     bool hasBefore = false;
     bool running = false;
+    float glow = 0.0f;  // 1 just after an instruction ran, fading to 0: what it wrote lights up, then stays marked
+    bool registersInDebugger = true;  // false where the view beside it shows every register already
 };
 
 // The memory tab: every word of a computer's RAM, eight to a row, the way MARS shows its data segment.
@@ -296,6 +304,7 @@ struct MemoryView {
     std::string note;                   // a line on how the addresses work
     bool hex = true;
     int firstRow = 0;
+    float glow = 0.0f;  // as DebugView's
 };
 enum class MemoryChoice : std::uint8_t { None, Base, Jump };
 struct MemoryHit {
@@ -313,16 +322,17 @@ struct DebugHit {
     std::uint16_t address = 0;  // for Breakpoint
 };
 
-DebugHit debuggerAt(const editor::ComputerState& state, const SDL_FRect& area, float x, float y);
+DebugHit debuggerAt(const editor::ComputerState& state, const SDL_FRect& area, float x, float y, bool withRegisters = true);
 void drawDebugger(SDL_Renderer* renderer, const editor::ComputerState& state, const DebugView& view, const SDL_FRect& area, float mouseX, float mouseY);
 
 // The same for the 32-bit computer, and its panel: all 32 registers, the console, the data and the stack; and
 // its X-ray, the textbook MIPS datapath.
-DebugHit debugger32At(const editor::Computer32State& state, const SDL_FRect& area, float x, float y);
+DebugHit debugger32At(const editor::Computer32State& state, const SDL_FRect& area, float x, float y, bool withRegisters = true);
 void drawDebugger32(SDL_Renderer* renderer, const editor::Computer32State& state, const DebugView& view, const std::string& console,
                     const SDL_FRect& area, float mouseX, float mouseY);
 // The panel's memory box, and how far its list can scroll.
 SDL_FRect panelMemoryArea(const SDL_FRect& area);  // the memory box under either computer's panel
+int panelMemoryRows(const SDL_FRect& area);        // how many of its words it shows at once
 int panel32MemoryMaxRow(const editor::Computer32State& state, const DebugView& debug, const SDL_FRect& area);
 int panel16MemoryMaxRow(const editor::ComputerState& state, const DebugView& debug, const SDL_FRect& area);
 void drawComputer32Panel(SDL_Renderer* renderer, const editor::Computer32State& state, const std::string& console, const DebugView* debug,
@@ -384,6 +394,9 @@ InsideView insideOn(const editor::Architecture& plan, const editor::ArchRect& re
 struct BundleView {
     const editor::Part* part = nullptr;
     std::vector<std::uint64_t> values;  // on each of its pins
+    std::vector<std::string> links;     // each piece: where its wire goes (a splitter) or comes from (a joiner); "" if nowhere
+    std::string busLink;                // where the bus comes from (a splitter) or goes to (a joiner)
+    std::string about;                  // the pieces grouped: "os bits 0 a 5 vão para Funct; ..."
 };
 SDL_FRect bundleBackRect(int width, int height);
 void drawBundle(SDL_Renderer* renderer, int width, int height, float mouseX, float mouseY, const BundleView& view);

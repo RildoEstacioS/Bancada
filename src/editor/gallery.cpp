@@ -270,7 +270,7 @@ std::vector<GalleryItem> makeItems() {
         const ComputerProgram& program = computerPrograms()[i];
         items.push_back({program.id, onSystem(program.id) ? kGroupSystem : kGroupComputer, program.title, program.line, {}, static_cast<int>(i),
                          programAbout(program.id),
-                         "Use Próxima instrução no Painel e acompanhe, no depurador à esquerda, os registradores que mudam. Para mudar o "
+                         "Use Próxima instrução no Painel e acompanhe, na coluna da direita, os registradores que mudam. Para mudar o "
                          "programa, selecione a ROM."});
     }
     return items;

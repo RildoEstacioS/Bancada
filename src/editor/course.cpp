@@ -1778,14 +1778,24 @@ std::vector<Topic> makeTopics() {
             {K::Mistake, "Achar que dá para gravar dois registradores em uma instrução\nO banco tem só uma entrada de gravação: Rw, D e "
              "We. Por isso cada instrução da CPU muda no máximo um registrador."},
             {K::Page, "Registradores que o programa não vê"},
-            {K::Text, "Os registradores do banco, R0 a R7, são os que o programa usa pelo nome: registradores visíveis. A CPU tem "
-             "outros que nenhuma instrução cita, mas sem os quais nada anda. São os registradores de controle."},
-            {K::Table, "Registrador|Guarda\nPC, contador de programa|o endereço da próxima instrução\nIR, registrador de instrução|a "
-             "instrução que está sendo executada\nMAR, endereço de memória|o endereço que vai para a memória\nMBR, dado de "
-             "memória|a palavra que vem da memória ou vai para ela"},
-            {K::Question, "Na busca, a CPU lê a palavra da ROM. Onde ela fica enquanto a instrução é executada?\nNo PC\n*No IR, o "
-             "registrador de instrução\nEm R1\n=O IR guarda a instrução atual, para o decodificador ler os seus campos.\n?O "
-             "PC guarda o endereço, não a instrução."},
+            {K::Text, "Os registradores do banco, R0 a R7, são os que o programa usa pelo nome: registradores visíveis. Uma CPU tem "
+             "outros que nenhuma instrução cita, mas sem os quais nada anda: os registradores de controle. Os livros, como "
+             "o de Stallings, descrevem uma CPU que busca a instrução em um passo e a executa nos seguintes; nela, estes "
+             "registradores guardam o que precisa esperar de um passo para o outro."},
+
+            {K::Table, "Registrador|Guarda\nPC, contador de programa|o endereço da próxima instrução a buscar\nIR, registrador de "
+             "instrução|a instrução que está sendo executada\nMAR, endereço de memória|o endereço que vai para a memória\n"
+             "MBR, dado de memória|a palavra que vem da memória ou vai para ela"},
+            {K::Text, "A CPU do jogo faz cada instrução inteira em um ciclo de clock, e por isso só precisa do PC. Durante o ciclo, "
+             "o PC aponta para a instrução que está rodando, e a palavra sai da ROM direto para o decodificador, que a lê "
+             "enquanto o PC não muda: a saída da ROM faz o papel do IR. O endereço e o dado da RAM também vão direto, sem "
+             "MAR nem MBR. Na borda de subida, o PC passa para a instrução seguinte."},
+
+            {K::Question, "Em uma CPU de vários passos, como a dos livros, a busca traz a palavra da memória. Onde ela fica enquanto a "
+             "instrução é executada?\nNo PC\n*No IR, o registrador de instrução\nEm R1\n=O IR guarda a instrução atual, "
+             "para o decodificador ler os seus campos. Na CPU do jogo, que faz tudo em um ciclo, a saída da ROM faz esse "
+             "papel.\n?O PC guarda o endereço, não a instrução."},
+
             {K::Summary, "Banco de registradores: vários registradores em uma peça, com duas leituras e uma gravação.\nRa e Rb leem na "
              "hora; Rw, D e We gravam na borda de subida.\nNuma instrução, os dois lidos e o gravado podem até ser o mesmo: "
              "a leitura vê o valor antigo.\nNo computador do jogo, R0 vale sempre 0."},
@@ -2619,14 +2629,20 @@ std::vector<Topic> makeTopics() {
              "10 e syscall."},
             {K::Page, "Endereços contam bytes"},
             {K::Text, "No MIPS, cada endereço aponta um byte, e uma palavra tem 4 bytes. Por isso as palavras ficam de 4 em 4: a "
-             "primeira do .data em 0x10010000, a segunda em 0x10010004, a terceira em 0x10010008. lw $t1, 4($t0) lê a "
-             "palavra no endereço $t0 + 4: a que vem depois da que $t0 aponta. sw grava do mesmo jeito."},
-            {K::Code, "        .data\nvetor:  .word 3, 5, 7, 9\n        .text\n        la   $t0, vetor    # $t0 = 0x10010000\n       "
+             "primeira do .data em 0x00002000, a segunda em 0x00002004, a terceira em 0x00002008. lw $t1, 4($t0) lê a "
+             "palavra no endereço $t0 + 4: a que vem depois da que $t0 aponta. sw grava do mesmo jeito."},            {K::Text, "Neste computador, a memória segue a configuração compacta do MARS (no MARS: Settings, Memory Configuration, "
+             "\"Compact, Text at Address 0\"). Tudo cabe nos primeiros 16 KB e cada endereço tem a sua palavra: o número "
+             "que um registrador guarda é o mesmo que a aba Memória mostra. O MARS de fábrica põe o programa em 0x00400000 "
+             "e o .data em 0x10010000; as ideias são as mesmas, só os números mudam."},
+            {K::Table, "Endereço|O que fica ali\n0x00000000 a 0x00000FFC|as instruções, na ROM\n0x00001800|onde o $gp aponta\n"
+             "0x00002000 em diante|o .data\n0x00003FFC para baixo|a pilha, com o topo em $sp"},
+
+            {K::Code, "        .data\nvetor:  .word 3, 5, 7, 9\n        .text\n        la   $t0, vetor    # $t0 = 0x00002000\n       "
              " lw   $t1, 0($t0)   # $t1 = 3\n        lw   $t2, 8($t0)   # $t2 = 7, a terceira"},
-            {K::Example, "Percorrendo um vetor\n$t0 começa no endereço do vetor, 0x10010000.\nlw $t1, 0($t0) lê a primeira palavra: 3.\n"
-             "addi $t0, $t0, 4 passa para a próxima, em 0x10010004.\nRepetindo, lw lê 5, depois 7, depois 9."},
-            {K::Question, "vetor começa em 0x10010000. Em que endereço está a quarta palavra?\n*0x1001000C\n0x10010003\n0x10010010\n"
-             "=Antes dela há três palavras de 4 bytes: 0x10010000 + 12 = 0x1001000C.\n?Quantos bytes ocupam as três "
+            {K::Example, "Percorrendo um vetor\n$t0 começa no endereço do vetor, 0x00002000.\nlw $t1, 0($t0) lê a primeira palavra: 3.\n"
+             "addi $t0, $t0, 4 passa para a próxima, em 0x00002004.\nRepetindo, lw lê 5, depois 7, depois 9."},
+            {K::Question, "vetor começa em 0x00002000. Em que endereço está a quarta palavra?\n*0x0000200C\n0x00002003\n0x00002010\n"
+             "=Antes dela há três palavras de 4 bytes: 0x00002000 + 12 = 0x0000200C.\n?Quantos bytes ocupam as três "
              "palavras antes dela?"},
             {K::Mistake, "Somar 1 para ir à próxima palavra\naddi $t0, $t0, 1 aponta para o meio da palavra, não para a próxima. Para "
              "andar uma palavra, some 4. Para achar a palavra de número i, desloque i duas casas para a esquerda: é "
@@ -2724,12 +2740,12 @@ std::vector<Topic> makeTopics() {
             {K::Text, "beq $s, $t, rótulo desvia quando os dois registradores são iguais; bne, quando são diferentes. O rótulo vira "
              "um imediato de 16 bits que conta instruções a partir da seguinte: o destino é PC + 4 + imediato × 4. Um "
              "imediato negativo volta, e é assim que um laço repete."},
-            {K::Example, "Um beq que pula duas instruções\nO beq está em 0x00400008, com imediato 2.\nA instrução seguinte está em "
-             "0x0040000C.\n2 instruções são 8 bytes: o destino é 0x0040000C + 8 = 0x00400014."},
+            {K::Example, "Um beq que pula duas instruções\nO beq está em 0x00000008, com imediato 2.\nA instrução seguinte está em "
+             "0x0000000C.\n2 instruções são 8 bytes: o destino é 0x0000000C + 8 = 0x00000014."},
             {K::Text, "blt, bgt, ble e bge são pseudoinstruções: o montador escreve slt, que põe 1 em $at quando o primeiro é menor, "
              "e um beq ou bne que olha $at."},
-            {K::Question, "Um bne em 0x00400010 tem imediato −3. Se desviar, para onde vai?\n*0x00400008\n0x00400004\n0x0040000D\n=A "
-             "seguinte está em 0x00400014; voltando 3 instruções, 12 bytes, chega em 0x00400008.\n?Comece da instrução "
+            {K::Question, "Um bne em 0x00000010 tem imediato −3. Se desviar, para onde vai?\n*0x00000008\n0x00000004\n0x0000000D\n=A "
+             "seguinte está em 0x00000014; voltando 3 instruções, 12 bytes, chega em 0x00000008.\n?Comece da instrução "
              "seguinte e conte de 4 em 4."},
             {K::Mistake, "Contar a partir do próprio beq\nO imediato conta a partir da instrução seguinte, PC + 4, porque o PC + 4 já "
              "está calculado quando o desvio é decidido. Um beq com imediato 0 não volta para si: segue para a próxima, "
@@ -2741,13 +2757,13 @@ std::vector<Topic> makeTopics() {
             {K::Code, "main:   li   $a0, 5\n        jal  dobro          # $ra = o endereço do move\n        move $a0, $v0       # "
              "$a0 = 10\n        li   $v0, 1\n        syscall\n        li   $v0, 10\n        syscall\ndobro:  add  $v0, $a0, "
              "$a0  # a resposta vai em $v0\n        jr   $ra            # volta para depois do jal"},
-            {K::Example, "Chamando dobro\nO jal está em 0x00400004: guarda 0x00400008 em $ra e salta para dobro.\ndobro põe 5 + 5 = 10 "
-             "em $v0.\njr $ra volta para 0x00400008, o move.\nO programa mostra 10."},
-            {K::Question, "Um jal está em 0x00400020. Que valor ele põe em $ra?\n*0x00400024\n0x00400020\n0x00400028\n=$ra recebe o "
-             "endereço da instrução seguinte: 0x00400020 + 4.\n?Para onde a função deve voltar?"},
+            {K::Example, "Chamando dobro\nO jal está em 0x00000004: guarda 0x00000008 em $ra e salta para dobro.\ndobro põe 5 + 5 = 10 "
+             "em $v0.\njr $ra volta para 0x00000008, o move.\nO programa mostra 10."},
+            {K::Question, "Um jal está em 0x00000020. Que valor ele põe em $ra?\n*0x00000024\n0x00000020\n0x00000028\n=$ra recebe o "
+             "endereço da instrução seguinte: 0x00000020 + 4.\n?Para onde a função deve voltar?"},
             {K::Page, "A pilha"},
             {K::Text, "Uma função que chama outra perde o seu $ra: o segundo jal escreve por cima. A saída é guardar $ra na pilha, "
-             "um pedaço da RAM que cresce para baixo a partir de 0x7FFFEFFC, com o topo em $sp. Para guardar, a função "
+             "um pedaço da RAM que cresce para baixo a partir de 0x00003FFC, com o topo em $sp. Para guardar, a função "
              "desce $sp 4 bytes e grava; antes de voltar, lê de volta e sobe $sp."},
             {K::Code, "f:      addi $sp, $sp, -4  # abre espaço na pilha\n        sw   $ra, 0($sp)   # guarda a volta\n        jal  "
              "g             # muda o $ra\n        lw   $ra, 0($sp)   # recupera a volta\n        addi $sp, $sp, 4   # fecha "

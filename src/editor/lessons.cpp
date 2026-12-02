@@ -2315,7 +2315,7 @@ std::vector<Lesson> makeLessons() {
                           {"Separe A em bits com um separador de 4.",
                            "Em um juntador, ligue um 0 no bit 0 e a0, a1, a2 nos bits 1, 2 e 3: é A para a esquerda. Noutro, a1, a2, a3 nos bits 0, "
                            "1 e 2 e um 0 no bit 3: A para a direita.",
-                           "Um MUX 2:1 de 4 bits escolhe entre os dois, com Dir no Sel. Ligue a saída no visor Q."},
+                           "Um MUX 2:1 N bits (pasta Seleção), com Bits em 4, escolhe entre os dois, com Dir no Sel. Ligue a saída no visor Q."},
                           {"Deslocar uma casa não precisa de porta nenhuma: é só ligar cada bit uma casa ao lado.",
                            "A constante fica na pasta Fios; ponha o valor 0. Uma só serve aos dois juntadores."},
                           "Um deslocador de uma casa. O Deslocador da biblioteca repete isso em estágios de 1, 2 e 4 casas, com um MUX por "
@@ -2489,7 +2489,7 @@ std::vector<Lesson> makeLessons() {
             {"Quantos registradores tem a CPU MIPS?", "", 10, "32", "Numerados de 0 a 31, cada um com 32 bits.", "Veja a tabela de registradores: o último é o 31."},
             {"Qual é o número do registrador $t0?", "", 10, "8", "$t0 a $t7 são os registradores 8 a 15.", "Procure $t0 na tabela de registradores."},
             {"Que número vai em $v0 para o syscall mostrar um número?", "", 10, "1", "O serviço 1 mostra o número que está em $a0.", "Veja a tabela de serviços."},
-            {"Uma palavra está em 0x10010000. Em que endereço está a seguinte? Responda em hexadecimal.", "", 16, "10010004", "Uma palavra tem 4 bytes: 0x10010000 + 4.", "Os endereços contam bytes."},
+            {"Uma palavra está em 0x00002000. Em que endereço está a seguinte? Responda em hexadecimal.", "", 16, "00002004", "Uma palavra tem 4 bytes: 0x00002000 + 4.", "Os endereços contam bytes."},
         };
         all.push_back(l);
     }
@@ -2576,8 +2576,8 @@ std::vector<Lesson> makeLessons() {
         l.start = noBoard;
         l.check = LessonCheck::Answer;
         l.questions = {
-            {"Um beq em 0x00400008 tem imediato 2. Se desviar, para que endereço vai? Responda em hexadecimal.", "", 16, "00400014", "0x00400008 + 4 = 0x0040000C, mais 2 × 4 = 8: 0x00400014.", "Comece da instrução seguinte e some 4 por instrução."},
-            {"Um jal em 0x00400020 põe que valor em $ra? Responda em hexadecimal.", "", 16, "00400024", "O endereço da instrução seguinte: 0x00400020 + 4.", "Para onde a função deve voltar?"},
+            {"Um beq em 0x00000008 tem imediato 2. Se desviar, para que endereço vai? Responda em hexadecimal.", "", 16, "00000014", "0x00000008 + 4 = 0x0000000C, mais 2 × 4 = 8: 0x00000014.", "Comece da instrução seguinte e some 4 por instrução."},
+            {"Um jal em 0x00000020 põe que valor em $ra? Responda em hexadecimal.", "", 16, "00000024", "O endereço da instrução seguinte: 0x00000020 + 4.", "Para onde a função deve voltar?"},
             {"Quantos bits de endereço cabem na instrução j?", "", 10, "26", "32 bits menos os 6 do op.", "Veja o formato J."},
             {"Quantos bytes a pilha desce para guardar um registrador?", "", 10, "4", "Um registrador é uma palavra, de 4 bytes: addi $sp, $sp, -4.", "Quantos bytes tem uma palavra?"},
         };

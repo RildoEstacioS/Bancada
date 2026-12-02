@@ -8,6 +8,7 @@
 #include "check.hpp"
 #include "editor/circuit.hpp"
 #include "editor/electric_examples.hpp"
+#include "editor/gallery.hpp"
 #include "editor/layout.hpp"
 #include "editor/truth_table.hpp"
 #include "electric/units.hpp"
@@ -115,6 +116,63 @@ TEST(the_led_lights_only_with_the_switch_closed) {
     const std::optional<PartReading> resistor = circuit.reading(example.resistor);
     CHECK(std::abs(resistor->amps - light->amps) < 1e-9);
     CHECK(std::abs(resistor->volts - 330.0 * resistor->amps) < 1e-6);
+}
+
+// The numbers the readings, the exercises and the examples write down are the ones the simulator gives: with
+// 5 V, the lit LED keeps about 2 V and the resistor the other 3 V, so 330 ohms lets about 9 mA through, 1 k about
+// 3, 150 about 20, 100 about 30, and 10 ohms burns it. In the transistor example, 10 k at the base takes about
+// 0,4 mA and the LED gets its 9 mA. The resistor exercise asks for 5 to 15 mA, and 330 ohms is in it.
+TEST(the_numbers_written_in_the_texts_are_what_the_simulator_gives) {
+    const auto ledWith = [](std::uint64_t ohms) {
+        LedExample example = buildLedExample();
+        Part resistor = *example.board.part(example.resistor);
+        resistor.value = ohms * kOhm;
+        example.board.reconfigurePart(example.resistor, resistor);
+        BoardCircuit circuit(example.board);
+        circuit.setToggle(example.toggle, 1);
+        circuit.settle();
+        return *circuit.reading(example.light);
+    };
+    const auto near = [](double got, double wanted, double slack) { return std::abs(got - wanted) <= slack; };
+    for (const std::uint64_t ohms : {10u, 100u, 150u, 330u, 1000u}) {
+        const PartReading led = ledWith(ohms);
+        std::printf("  %4llu ohms: LED %.2f V, %.1f mA%s\n", static_cast<unsigned long long>(ohms), led.volts, led.amps * 1000.0, led.burnt ? ", burnt" : "");
+    }
+    const PartReading r330 = ledWith(330);
+    CHECK(r330.volts > 1.8 && r330.volts < 2.2);
+    CHECK(near(r330.amps * 1000.0, 9.0, 1.0));
+    CHECK(r330.amps * 1000.0 >= 5.0 && r330.amps * 1000.0 <= 15.0);
+    CHECK(near(ledWith(1000).amps * 1000.0, 3.0, 0.6));
+    CHECK(near(ledWith(150).amps * 1000.0, 20.0, 2.5));
+    CHECK(near(ledWith(100).amps * 1000.0, 30.0, 4.0));
+    CHECK(!ledWith(100).burnt);
+    CHECK(ledWith(10).burnt);
+
+    const GalleryItem* example = nullptr;
+    for (const GalleryItem& item : galleryItems()) {
+        if (std::string_view(item.id) == "transistor-chave") example = &item;
+    }
+    CHECK(example != nullptr);
+    if (example == nullptr) return;
+    const GalleryProject project = buildGalleryItem(*example);
+    BoardCircuit circuit(project.board);
+    PartId toggle = 0, base = 0, light = 0, transistor = 0;
+    for (const Part& part : project.board.parts()) {
+        if (part.kind == PartKind::Switch) toggle = part.id;
+        if (part.kind == PartKind::Resistor && part.value == 10'000 * kOhm) base = part.id;
+        if (part.kind == PartKind::LedBulb) light = part.id;
+        if (part.kind == PartKind::Npn) transistor = part.id;
+    }
+    CHECK(toggle != 0 && base != 0 && light != 0 && transistor != 0);
+    CHECK(circuit.reading(light)->amps < 1e-6);  // the switch open: the LED dark
+    circuit.setToggle(toggle, 1);
+    circuit.settle();
+    const double baseMilliamps = circuit.reading(base)->amps * 1000.0;
+    const double ledMilliamps = circuit.reading(light)->amps * 1000.0;
+    std::printf("  transistor: base %.2f mA, LED %.1f mA, base to emitter %.2f V\n", baseMilliamps, ledMilliamps,
+                circuit.reading(transistor)->volts);
+    CHECK(near(baseMilliamps, 0.43, 0.06));
+    CHECK(near(ledMilliamps, 9.0, 1.0));
 }
 
 TEST(an_led_without_its_resistor_burns) {

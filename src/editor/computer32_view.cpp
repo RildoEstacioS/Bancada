@@ -103,7 +103,10 @@ std::optional<Computer32State> readComputer32(const Board& board, const BoardCir
     if (rom == nullptr) return std::nullopt;
     state.rom = rom->id;
     state.pc = static_cast<std::uint32_t>(circuit.pinValue(cpu->id, pcPin));
-    state.index = (state.pc >> 2) % static_cast<std::uint32_t>(mips::kMemoryWords);
+    state.index = (state.pc >> 2) % static_cast<std::uint32_t>(mips::kRomWords);
+    if (rom->rom != nullptr) {
+        for (const std::uint64_t word : *rom->rom) state.program.push_back(static_cast<std::uint32_t>(word));
+    }
     state.halted = circuit.pinOn(cpu->id, haltPin);
     state.invalid = invalidPin != UINT_MAX && circuit.pinOn(cpu->id, invalidPin);
     state.instruction = static_cast<std::uint32_t>(circuit.pinValue(cpu->id, instructionPin));
@@ -119,26 +122,31 @@ std::optional<Computer32State> readComputer32(const Board& board, const BoardCir
         const mips::Program program = mips::assemble(state.source);
         state.lineOfWord = program.lines;
         for (const auto& [name, address] : program.labels) {
-            if (address >= mips::kDataBase && address - mips::kDataBase < 4u * mips::kMemoryWords) {
-                state.dataLabels.emplace_back(name, (address >> 2) % static_cast<std::uint32_t>(mips::kMemoryWords));
+            if (address >= mips::kDataBase && address - mips::kDataBase < 4u * mips::kDataWords) {
+                state.dataLabels.emplace_back(name, (address >> 2) % static_cast<std::uint32_t>(mips::kRamWords));
             }
         }
     }
     if (state.ram != 0) {
         const std::array<PartId, 1> ramPath{state.ram};
-        state.memory.reserve(mips::kMemoryWords);
-        for (std::uint64_t word = 0; word < mips::kMemoryWords; ++word) state.memory.push_back(static_cast<std::uint32_t>(circuit.memoryWord(ramPath, word)));
-        state.data.assign(state.memory.begin(), state.memory.begin() + 16);
-        const std::uint32_t top = (state.registers[mips::kSp] >> 2) % static_cast<std::uint32_t>(mips::kMemoryWords);
-        // Up to the RAM's last word: past it, the addresses come round to the data.
-        for (std::uint32_t i = 0; i < 8 && top + i < mips::kMemoryWords; ++i) {
+        // As many words as this RAM has: a computer saved by an older game has fewer.
+        const Part* ramPart = board.part(state.ram);
+        const auto words = static_cast<std::uint32_t>(std::min<std::size_t>(mips::kRamWords, std::size_t{1} << (ramPart != nullptr ? ramPart->address : 0)));
+        state.memory.reserve(words);
+        for (std::uint64_t word = 0; word < words; ++word) state.memory.push_back(static_cast<std::uint32_t>(circuit.memoryWord(ramPath, word)));
+        const std::size_t dataStart = words > mips::kDataWord ? mips::kDataWord : 0;
+        state.data.assign(state.memory.begin() + static_cast<std::ptrdiff_t>(dataStart),
+                          state.memory.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(words, dataStart + 16)));
+        const std::uint32_t top = (state.registers[mips::kSp] >> 2) % words;
+        // Up to the RAM's last word: past it, the addresses come round to the start.
+        for (std::uint32_t i = 0; i < 8 && top + i < words; ++i) {
             state.stack.push_back(static_cast<std::uint32_t>(circuit.memoryWord(ramPath, top + i)));
         }
         const std::uint32_t op = state.instruction >> 26;
         if (op == mips::kOpLw || op == mips::kOpSw) {
             const auto offset = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(state.instruction & 0xFFFFu)));
             const std::uint32_t address = state.registers[(state.instruction >> 21) & 31u] + offset;
-            state.accessed = static_cast<int>((address >> 2) % mips::kMemoryWords);
+            state.accessed = static_cast<int>((address >> 2) % static_cast<std::uint32_t>(state.memory.size()));
             state.memoryAtAddress = state.memory[static_cast<std::size_t>(state.accessed)];
         }
     }

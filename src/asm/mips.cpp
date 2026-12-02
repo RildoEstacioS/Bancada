@@ -292,7 +292,7 @@ private:
                 std::uint32_t repeat = 1;
                 std::string written = operand;
                 if (colon != std::string::npos) {
-                    repeat = static_cast<std::uint32_t>(ranged(operand.substr(colon + 1), 1, static_cast<std::int64_t>(kMemoryWords)));
+                    repeat = static_cast<std::uint32_t>(ranged(operand.substr(colon + 1), 1, static_cast<std::int64_t>(kDataWords)));
                     written = operand.substr(0, colon);
                 }
                 const std::uint32_t word = word32(written);
@@ -303,7 +303,7 @@ private:
             }
         } else if (d == ".space") {
             if (!count(line, 1)) return;
-            const auto bytes = static_cast<std::uint32_t>(ranged(line.operands[0], 0, static_cast<std::int64_t>(kMemoryWords * 4)));
+            const auto bytes = static_cast<std::uint32_t>(ranged(line.operands[0], 0, static_cast<std::int64_t>(kDataWords * 4)));
             for (std::uint32_t i = 0; i < (bytes + 3) / 4; ++i) {
                 if (inData_) emitData(0);
                 else emit(0);
@@ -690,11 +690,17 @@ void Machine::run(std::size_t limit) {
 
 Machine boot(const Program& program) {
     Machine machine;
-    for (std::size_t i = 0; i < program.text.size() && i < kMemoryWords; ++i) machine.rom[i] = program.text[i];
-    for (std::size_t i = 0; i < program.data.size() && i < kMemoryWords; ++i) machine.ram[i] = program.data[i];
+    for (std::size_t i = 0; i < program.text.size() && i < kRomWords; ++i) machine.rom[i] = program.text[i];
+    for (std::size_t i = 0; i < program.data.size() && i < kDataWords; ++i) machine.ram[kDataWord + i] = program.data[i];
     machine.registers[kSp] = kStackTop;
     machine.registers[28] = kGlobalPointer;
     return machine;
+}
+
+std::vector<std::uint64_t> ramImage(const std::vector<std::uint32_t>& data) {
+    std::vector<std::uint64_t> image(kDataWord + std::min(data.size(), kDataWords), 0);
+    for (std::size_t i = 0; i < data.size() && i < kDataWords; ++i) image[kDataWord + i] = data[i];
+    return image;
 }
 
 }  // namespace bancada::mips

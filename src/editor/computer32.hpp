@@ -48,7 +48,8 @@ enum Alu32Op : unsigned {
 
 inline constexpr const char* kCpu32Name = "CPU 32 bits";
 inline constexpr unsigned kWord32Bits = 32;
-inline constexpr unsigned kMemory32AddressBits = 10;  // 1024 words, as in mips::kMemoryWords
+inline constexpr unsigned kMemory32AddressBits = 10;     // the ROM's 1024 words, as in mips::kRomWords
+inline constexpr unsigned kMemory32RamAddressBits = 12;  // the RAM's 4096, as in mips::kRamWords
 
 // The rows of the two control ROMs, for anyone reading them, and for the tests.
 std::vector<std::uint64_t> mainControlRows();

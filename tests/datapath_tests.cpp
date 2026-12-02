@@ -161,14 +161,14 @@ void run32(const mips::Program& program, std::uint32_t switches, int limit) {
     const PartId system = chipPart(cpu, chips[6].id);
     const PartId back = boxPart(cpu, "mux4_n");
     const std::vector<PartId> file{registers, boxPart(chips[4].board, "regfile")};
-    std::vector<std::uint32_t> ram(mips::kMemoryWords, 0);
-    for (std::size_t i = 0; i < program.data.size(); ++i) ram[i] = program.data[i];
+    std::vector<std::uint32_t> ram(mips::kRamWords, 0);
+    for (std::size_t i = 0; i < program.data.size(); ++i) ram[mips::kDataWord + i] = program.data[i];
     b.set("Chaves", switches);
-    const auto word = [](std::uint64_t address) { return (address >> 2) % mips::kMemoryWords; };
+    const auto word = [](std::uint64_t address) { return (address >> 2) % mips::kRamWords; };
 
     for (int step = 0; step < limit; ++step) {
         const auto pc = static_cast<std::uint32_t>(b.pin(counter, "PC"));
-        const std::size_t index = word(pc);
+        const std::size_t index = (pc >> 2) % mips::kRomWords;
         const std::uint32_t instruction = index < program.text.size() ? program.text[index] : 0;
         b.set("Instr", instruction);
         b.set("Dado", ram[word(b.out("End"))]);
