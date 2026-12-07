@@ -565,6 +565,92 @@ TEST(the_tenth_format_keeps_opening) {
     CHECK(loaded.project->board.sameContent(tenthFormatProject().board));
 }
 
+// A project with a chip whose inputs, like the main board's, are toggles.
+Project projectWithAChip() {
+    Project project = sampleProject();
+    ChipData chip;
+    chip.id = 1;
+    chip.name = "ou exclusivo";
+    XorBoard x = xorBoard();
+    chip.board = std::move(x.board);
+    chip.toggles[x.b] = 1;
+    project.chips.push_back(std::move(chip));
+    return project;
+}
+
+// What students' files had: the editor kept the value of an input deleted inside a chip, and the game then
+// refused its own file. Such a file opens, without the leftovers, and keeps everything else.
+TEST(an_old_file_with_values_of_deleted_inputs_still_opens) {
+    const Project saved = projectWithAChip();
+    json document = json::parse(boardChunk(encodeProject(saved)));
+    json& chip = document.at("chips").at(0);
+    chip["toggleValues"] = json::array({json::array({9, 0}), json::array({10, 0}), json::array({11, 1}), chip.at("toggleValues").at(0)});
+    chip["togglesOn"] = json::array({12});
+    document.at("togglesOn").push_back(999);
+    document["toggleValues"] = json::array({json::array({998, 5})});
+    const std::string meta = R"({"name":"ULA8BITS","view":{"x":0,"y":0,"zoom":16}})";
+
+    const LoadedProject loaded = decodeProject(fileWith(document.dump(), meta, kFormatVersion));
+    CHECK(loaded.project.has_value());
+    if (!loaded.project) return;
+    CHECK(loaded.project->board.sameContent(saved.board));
+    CHECK(loaded.project->togglesOn == saved.togglesOn);
+    CHECK(loaded.project->toggleValues.empty());
+    CHECK(loaded.project->chips.size() == 1);
+    CHECK(loaded.project->chips.at(0).board.sameContent(saved.chips.at(0).board));
+    CHECK(loaded.project->chips.at(0).toggles == saved.chips.at(0).toggles);
+}
+
+TEST(a_value_kept_for_a_part_that_is_not_an_input_is_dropped_too) {
+    const Project saved = sampleProject();
+    json document = json::parse(boardChunk(encodeProject(saved)));
+    const PartId lamp = xorBoard().lamp;
+    document.at("togglesOn").push_back(lamp);
+    document["toggleValues"] = json::array({json::array({lamp, 1})});
+    const LoadedProject loaded = decodeProject(fileWith(document.dump(), kPlainMeta, kFormatVersion));
+    CHECK(loaded.project.has_value());
+    if (loaded.project) CHECK(loaded.project->togglesOn == saved.togglesOn);
+}
+
+TEST(values_of_deleted_inputs_are_not_saved) {
+    Project project = projectWithAChip();
+    project.togglesOn.push_back(999);
+    project.toggleValues.emplace_back(998, 5);
+    project.chips.at(0).toggles[9] = 0;
+    project.chips.at(0).toggles[10] = 1;
+    const PartId kept = xorBoard().a;
+    project.chips.at(0).toggles[kept] = 0;  // switched off again: nothing worth keeping
+
+    const Bytes file = encodeProject(project);
+    const json document = json::parse(boardChunk(file));
+    CHECK(document.at("togglesOn") == json::array({xorBoard().a}));
+    CHECK(!document.contains("toggleValues"));
+    const json& chip = document.at("chips").at(0);
+    CHECK(chip.at("togglesOn").empty());
+    CHECK(chip.at("toggleValues") == json::array({json::array({xorBoard().b, 1})}));
+    CHECK(decodeProject(file).project.has_value());
+}
+
+// The way it happened in the editor: an input inside a chip clicked, then deleted, then the project saved.
+TEST(a_project_saved_after_deleting_a_clicked_input_inside_a_chip_opens) {
+    Session session;
+    session.adoptProjectChips(projectWithAChip().chips);  // its input b is on
+    session.adopt(sampleProject().board);
+    session.openCircuit(1);
+    const PartId b = xorBoard().b;
+    CHECK(session.toggleOn(b));
+    session.selectOnly(b);
+    session.key(Key::Delete);
+    CHECK(session.board().part(b) == nullptr);
+    session.goBack();
+
+    Project project = sampleProject();
+    project.chips = session.projectChips();
+    const LoadedProject loaded = decodeProject(encodeProject(project));
+    CHECK(loaded.project.has_value());
+    if (loaded.project) CHECK(loaded.project->chips.at(0).toggles.empty());
+}
+
 TEST(the_parts_drawn_as_they_look_save_and_load) {
     const LoadedProject loaded = decodeProject(encodeProject(eighthFormatProject()));
     CHECK(loaded.project.has_value());
@@ -799,7 +885,6 @@ TEST(impossible_boards_are_refused) {
         R"({"parts":[]})",                                                                   // missing lists
         R"([1,2,3])",                                                                        // not an object
         R"(null)",
-        withEmptyBoardExcept("togglesOn", "[5]"),                                            // a switch that isn't there
         withEmptyBoardExcept("parts", R"({"a":1})"),                                         // an object where a list goes
     };
     for (const std::string& text : bad) {
@@ -809,10 +894,18 @@ TEST(impossible_boards_are_refused) {
     }
 }
 
-TEST(a_switch_on_a_part_that_is_not_a_switch_is_refused) {
-    const std::string board =
-        R"({"parts":[{"id":1,"kind":"nand","at":[0,0],"rot":0}],"joints":[],"wires":[],"togglesOn":[1]})";
-    CHECK(errorOf(board) == LoadError::Invalid);
+// Older versions saved these as leftovers of deleted inputs. They are dropped, and the rest of the file opens.
+TEST(a_switch_that_is_not_there_or_not_a_switch_is_dropped) {
+    for (const char* list : {"[5]", "[1]"}) {
+        const std::string board = std::string(R"({"parts":[{"id":1,"kind":"nand","at":[0,0],"rot":0}],"joints":[],"wires":[],"togglesOn":)") +
+                                  list + "}";
+        const LoadedProject loaded = decodeProject(fileWith(board));
+        CHECK(loaded.project.has_value());
+        if (!loaded.project) continue;
+        CHECK(loaded.project->togglesOn.empty());
+        CHECK(loaded.project->board.parts().size() == 1);
+    }
+    CHECK(errorOf(withEmptyBoardExcept("togglesOn", R"(["5"])")) == LoadError::Invalid);  // still a list of numbers
 }
 
 TEST(an_impossible_view_falls_back_to_a_sensible_one) {

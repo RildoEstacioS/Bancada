@@ -99,7 +99,23 @@ json partToJson(const Part& part) {
     return out;
 }
 
-json circuitToJson(const Board& board, const std::vector<PartId>& togglesOn, const std::vector<std::pair<PartId, std::uint64_t>>& values) {
+// The parts whose value the player sets by hand, and so the only ones a file keeps a value for.
+bool isInput(const Part* part) {
+    return part != nullptr && (part->kind == PartKind::Toggle || part->kind == PartKind::Switch || part->kind == PartKind::Button ||
+                               part->kind == PartKind::Keyboard);
+}
+
+json circuitToJson(const Board& board, const std::vector<PartId>& allTogglesOn, const std::vector<std::pair<PartId, std::uint64_t>>& allValues) {
+    // The editor keeps the value of an input after the input is deleted. Such a leftover must not reach the
+    // file: older versions of the game refuse a file that has one.
+    std::vector<PartId> togglesOn;
+    for (const PartId id : allTogglesOn) {
+        if (isInput(board.part(id))) togglesOn.push_back(id);
+    }
+    std::vector<std::pair<PartId, std::uint64_t>> values;
+    for (const auto& [id, value] : allValues) {
+        if (value != 0 && isInput(board.part(id))) values.emplace_back(id, value);
+    }
     json parts = json::array();
     for (const Part& part : board.parts()) parts.push_back(partToJson(part));
     json joints = json::array();
@@ -323,9 +339,11 @@ void readToggleValues(const json& circuit, const Board& board, std::vector<std::
     if (list == circuit.end()) return;
     for (const json& item : *list) {
         const PartId id = idFrom(item.at(0));
+        const std::uint64_t value = word(item.at(1));
         const Part* part = board.part(id);
-        if (part == nullptr || (part->kind != PartKind::Toggle && part->kind != PartKind::Switch && part->kind != PartKind::Button && part->kind != PartKind::Keyboard)) throw std::out_of_range("not a toggle");
-        out.emplace_back(id, word(item.at(1)) & maskFor(*part));
+        // Older versions saved the value of an input that had been deleted: it's dropped, not a reason to refuse the file.
+        if (!isInput(part)) continue;
+        out.emplace_back(id, value & maskFor(*part));
     }
 }
 
@@ -351,8 +369,7 @@ Project projectFrom(const json& document) {
 
     for (const json& id : boardDocument.at("togglesOn")) {
         const std::uint32_t part = idFrom(id);
-        const Part* found = project.board.part(part);
-        if (found == nullptr || (found->kind != PartKind::Toggle && found->kind != PartKind::Switch && found->kind != PartKind::Button && found->kind != PartKind::Keyboard)) throw std::out_of_range("not a toggle");
+        if (!isInput(project.board.part(part))) continue;  // a leftover of a deleted input, as in readToggleValues
         project.togglesOn.push_back(part);
     }
     readToggleValues(boardDocument, project.board, project.toggleValues);
