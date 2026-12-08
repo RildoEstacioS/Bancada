@@ -2119,7 +2119,7 @@ private:
         if (path.find('.', slash == std::string::npos ? 0 : slash + 1) == std::string::npos) path += ending;
         const std::string text = code_->text.text();
         if (SDL_SaveFile(path.c_str(), text.data(), text.size())) {
-            showNote("Programa salvo.", false);
+            showNote("Texto do programa exportado. O projeto se salva com Ctrl+S.", false);
         } else {
             code_->warning = "Não deu para salvar o arquivo.";
         }
@@ -2144,7 +2144,8 @@ private:
             openFile(path);
         } else {
             if (path.extension() != ".bancada") path += ".bancada";
-            saveTo(path);
+            if (saveTo(path) && draftLeftOutOnSave_) showNote(kSavedWithoutDraft, true);
+            draftLeftOutOnSave_ = false;
         }
     }
 
@@ -2342,6 +2343,7 @@ private:
         view.problems = &code_->problems;
         view.words = code_->mips ? code_->words32.size() : code_->words.size();
         view.mips = code_->mips;
+        view.unrecorded = code_->text.text() != code_->original;
         view.program32 = code_->words32;
         view.capacity = code_->capacity;
         view.scrollLine = code_->scrollLine;
@@ -2467,11 +2469,16 @@ private:
 
     void assembleCode() {
         checkCode();
-        CodeEditing& code = *code_;
-        if (!code.problems.empty()) {
+        if (!code_->problems.empty()) {
             goToProblem(0);
             return;
         }
+        recordCode();
+    }
+
+    // The editor's text into the ROM it was opened from (by its id, whatever is selected now). Checked first.
+    void recordCode() {
+        CodeEditing& code = *code_;
         if (code.mips) {
             const std::optional<editor::Computer32State> computer = editor::readComputer32(session_.board(), session_.circuit(), session_.chipBoards());
             const std::vector<std::uint64_t> words(code.words32.begin(), code.words32.end());
@@ -2484,9 +2491,31 @@ private:
         }
         const std::vector<std::uint64_t> words(code.words.begin(), code.words.end());
         const std::string text = i18n::format("Programa gravado: {} palavras.", {std::to_string(words.size())});
-        session_.setRomWords(words, code.text.text());
+        session_.setMemories(code.rom, words, code.text.text(), 0, {});
         code.original = code.text.text();
         code.warning = text;
+    }
+
+    // Saving with the program editor open saves what is written there: a draft not yet recorded is recorded
+    // first, else the file would keep the program from before. A draft with errors can't go into the ROM, so
+    // the file keeps the last recorded program, and the player is told.
+    void saveProject(bool choosePlace) {
+        bool draftLeftOut = false;
+        if (code_ && code_->text.text() != code_->original) {
+            checkCode();
+            if (code_->problems.empty()) {
+                recordCode();
+            } else {
+                draftLeftOut = true;
+            }
+        }
+        session_.key(editor::Key::Escape);
+        if (currentFile_ && !choosePlace) {
+            if (saveTo(*currentFile_) && draftLeftOut) showNote(kSavedWithoutDraft, true);
+        } else {
+            draftLeftOutOnSave_ = draftLeftOut;
+            chooseFileToSave();
+        }
     }
 
     // A draft nobody means to lose: leaving with changes takes a second request.
@@ -2616,6 +2645,10 @@ private:
                 break;
             default:
                 if (!ctrl) return;
+                if (key == SDLK_S) {
+                    saveProject(shift);  // the project, with this program in its ROM
+                    return;
+                }
                 if (key == SDLK_A) text.selectAll();
                 if (key == SDLK_Z && shift) text.redo();
                 if (key == SDLK_Z && !shift) text.undo();
@@ -2890,14 +2923,7 @@ private:
                 homeOpen_ = true;
                 break;
             case app::SimButton::Reset: resetComputer(); break;
-            case app::SimButton::Save:
-                session_.key(editor::Key::Escape);
-                if (currentFile_) {
-                    saveTo(*currentFile_);
-                } else {
-                    chooseFileToSave();
-                }
-                break;
+            case app::SimButton::Save: saveProject(false); break;
             case app::SimButton::Open:
                 if (mayDiscard()) chooseFileToOpen();
                 break;
@@ -3435,11 +3461,7 @@ private:
         } else if (ctrl && key == SDLK_V) {
             session_.key(Key::Paste);
         } else if (ctrl && key == SDLK_S) {
-            if (currentFile_ && !shift) {
-                saveTo(*currentFile_);
-            } else {
-                chooseFileToSave();
-            }
+            saveProject(shift);
         } else if (ctrl && key == SDLK_O) {
             if (mayDiscard()) chooseFileToOpen();
         } else if (ctrl && key == SDLK_N) {
@@ -3484,6 +3506,7 @@ private:
     }
 
     static constexpr SDL_DialogFileFilter kFilters[] = {{"Projetos", "bancada"}};
+    static constexpr const char* kSavedWithoutDraft = "Salvo, mas sem o programa novo: ele tem erros. Corrija e salve de novo.";
     static constexpr const char* kCodeTooBig = "Esse texto não cabe: o programa ficaria grande demais.";
 
     SDL_Window* window_;
@@ -3511,6 +3534,7 @@ private:
     Uint32 openEvent_ = 0;
     Uint32 saveEvent_ = 0;
     Uint32 codeOpenEvent_ = 0;  // a program's text file chosen, to open in the editor
+    bool draftLeftOutOnSave_ = false;  // the save dialog is open, and the program in the editor had errors
     Uint32 codeSaveEvent_ = 0;  // or to save the editor's text in
     std::uint64_t autosavedRevision_ = 0;
     Uint64 nextAutosave_ = 0;

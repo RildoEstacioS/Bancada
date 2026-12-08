@@ -551,8 +551,8 @@ struct CodeLayout {
     SDL_FRect problems;
     SDL_FRect assemble;
     SDL_FRect close;
-    SDL_FRect open;  // a text file into the editor
-    SDL_FRect save;  // the editor's text into a file
+    SDL_FRect open;  // a text file into the editor (Importar)
+    SDL_FRect save;  // the editor's text into a file (Exportar): only the text, never the project
     int lines = 1;  // how many fit
     int columns = 1;
 };
@@ -574,6 +574,7 @@ struct CodeView {
     int tab = 0;
     std::vector<std::uint16_t> program;  // the program as it assembles now
     bool mips = false;                     // the 32-bit computer's ROM: MIPS, with its own commands and help
+    bool unrecorded = false;               // the text was changed after it last went into the ROM
     std::vector<std::uint32_t> program32;  // its program as it assembles now
     std::vector<int> lines;            // for each word, its line, counted from 1
     int runningLine = -1;              // the line the computer is on, when the ROM holds this very text

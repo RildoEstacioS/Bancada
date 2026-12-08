@@ -4451,8 +4451,8 @@ CodeLayout codeLayout(int width, int height) {
     layout.assemble = {w - 282.0f, 5.0f, 176.0f, 28.0f};
     layout.help = {w - 470.0f, 5.0f, 178.0f, 28.0f};
     layout.close = {w - 96.0f, 5.0f, 84.0f, 28.0f};
-    layout.save = {w - 562.0f, 5.0f, 84.0f, 28.0f};
-    layout.open = {w - 654.0f, 5.0f, 84.0f, 28.0f};
+    layout.save = {w - 606.0f, 5.0f, 128.0f, 28.0f};
+    layout.open = {w - 742.0f, 5.0f, 128.0f, 28.0f};
     layout.lines = std::max(1, static_cast<int>(layout.text.h / kCodeLineHeight));
     layout.columns = std::max(1, static_cast<int>(layout.text.w / kCodeCharWidth));
     return layout;
@@ -4537,6 +4537,12 @@ void drawCode(SDL_Renderer* renderer, const CodeView& view, int width, int heigh
                       problems);
     }
     write(renderer, Face::Medium, kUiText, 14.0f, layout.problems.y + 22.0f, status, view.warning[0] != '\0' || problems != 0 ? kWarning : kKnobOn);
+    // Until it is recorded, the computer still runs the program from before: said under the status, where
+    // the problems would be listed.
+    if (problems == 0 && view.unrecorded) {
+        write(renderer, Face::Regular, kUiText, 14.0f, layout.problems.y + 46.0f,
+              "Ainda não gravado na ROM: o computador roda a versão anterior. Ctrl+Enter grava.", kWarning);
+    }
     const std::size_t shown = std::min(problems, kProblemsShown);
     for (std::size_t i = 0; i < shown; ++i) {
         const assembly::Error& problem = (*view.problems)[i];
@@ -4653,12 +4659,23 @@ void drawCode(SDL_Renderer* renderer, const CodeView& view, int width, int heigh
     frameRound(renderer, {14.0f, 11.0f, 30.0f, 20.0f}, 4, 1.2f, kToneProgram);
     write(renderer, Face::Medium, 12.0f, 17.5f, 24.5f, "ROM", kToneProgram);
     write(renderer, Face::Medium, 16.0f, 54.0f, 29.0f, "Programando a ROM", kToneProgram);
-    write(renderer, Face::Regular, 12.5f, 54.0f + textWidth(renderer, Face::Medium, 16.0f, "Programando a ROM") + 18.0f, 29.0f,
-          "Ctrl+Enter monta e grava. Esc fecha.", kTextDim);
+    {
+        // The keys, as many as fit before the buttons: saving the project is the one easy to mistake for the
+        // export button, so it comes right after recording.
+        const float hintX = 54.0f + textWidth(renderer, Face::Medium, 16.0f, "Programando a ROM") + 18.0f;
+        for (const char* hint : {"Ctrl+Enter grava na ROM. Ctrl+S salva o projeto. Esc fecha.", "Ctrl+Enter grava na ROM. Ctrl+S salva o projeto.",
+                                 "Ctrl+Enter grava na ROM."}) {
+            if (hintX + textWidth(renderer, Face::Regular, 12.5f, hint) <= layout.open.x - 12.0f) {
+                write(renderer, Face::Regular, 12.5f, hintX, 29.0f, hint, kTextDim);
+                break;
+            }
+        }
+    }
     drawButton(renderer, layout.assemble, "Montar e gravar", problems == 0 ? kPanelActive : kPanelButton);
     drawButton(renderer, layout.close, "Fechar", kPanelButton);
-    drawButton(renderer, layout.open, "Abrir", kPanelButton);
-    drawButton(renderer, layout.save, "Salvar", kPanelButton);
+    // Only the text, to or from a file of its own: the project is saved with the toolbar's button, or Ctrl+S.
+    drawButton(renderer, layout.open, view.mips ? "Importar .s" : "Importar .asm", kPanelButton);
+    drawButton(renderer, layout.save, view.mips ? "Exportar .s" : "Exportar .asm", kPanelButton);
     {
         const SDL_FRect r = layout.help;
         fillRound(renderer, r, 7, view.help ? kPanelActive : mixed(kPanel, kCode, 0.16f));
